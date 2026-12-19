@@ -67,7 +67,7 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 | **Ubuntu / Debian** e derivadas | ✅ Disponível (beta) | `.deb` e AppImage |
 | **Fedora / RHEL / openSUSE** | ✅ Disponível (beta) | `.rpm` |
 | **Arch Linux** | ✅ Disponível (beta) | pacote `pacman` |
-| **Flatpak** (universal) | 🚧 Em breve | `.flatpak` |
+| **Flatpak** (universal) | ✅ Disponível (beta) | `.flatpak` |
 
 > **Wayland**: a fonte de captura é escolhida pelo agregador do sistema (portal PipeWire) - o Aura abre o seletor do próprio desktop na hora de gravar. Em X11, o Aura usa o seletor interno dele. Atalhos globais podem não funcionar no Wayland, dependendo do desktop.
 >
@@ -79,7 +79,7 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 - **Ubuntu / Debian e derivadas**: `aura-recorder_1.0.0_amd64.deb` (instale com `sudo apt install ./aura-recorder_1.0.0_amd64.deb`) ou o AppImage universal `Aura Recorder-1.0.0.AppImage`.
 - **Fedora / RHEL / openSUSE**: `aura-recorder-1.0.0.x86_64.rpm` (`sudo dnf install ./aura-recorder-1.0.0.x86_64.rpm`).
 - **Arch Linux**: `aura-recorder-1.0.0-1-x86_64.pkg.tar.xz` (`sudo pacman -U aura-recorder-1.0.0-1-x86_64.pkg.tar.xz`).
-- **Flatpak**: em breve.
+- **Flatpak**: `Aura-Recorder-1.0.0.flatpak` (`flatpak install ./Aura-Recorder-1.0.0.flatpak`).
 
 > Os instaladores ainda não são assinados digitalmente - o SmartScreen do Windows pode pedir confirmação na primeira execução.
 
@@ -150,8 +150,8 @@ npm run dist:flatpak
 
 ```bash
 # B. Manifesto standalone (flatpak/com.aura.recorder.yml)
-flatpak install flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
-flatpak install flathub org.electronjs.Electron2.BaseApp//24.08
+flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+flatpak install flathub org.electronjs.Electron2.BaseApp//25.08
 npx electron-builder --linux dir
 flatpak-builder --user --install --force-clean build-flatpak flatpak/com.aura.recorder.yml
 flatpak run com.aura.recorder
