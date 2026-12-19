@@ -1,0 +1,638 @@
+// Record view: source picker, capture settings and the recorder dock.
+
+import { state, QUALITY, updateSettings } from './store.js';
+import {
+  $, $$, toast, icon, escapeHtml, formatBytes, formatClock, shortClock, runCountdown,
+} from './ui.js';
+import { Recorder } from './recorder.js';
+import { addSavedEntry, convertEntry } from './library.js';
+
+let recorder = null;
+let busy = false;
+let countdownActive = false;
+let els = {};
+let region = null; // normalized { x, y, w, h } of the captured source
+let regionMode = false;
+let regionDragStart = null;
+let draggingWebcam = false;
+
+export function initRecordView() {
+  els = {
+    quality: $('#qualitySelect'),
+    micToggle: $('#micToggle'),
+    micDeviceWrap: $('#micDeviceWrap'),
+    micDevice: $('#micDevice'),
+    systemToggle: $('#systemToggle'),
+    systemHint: $('#systemHint'),
+    webcamToggle: $('#webcamToggle'),
+    webcamDeviceWrap: $('#webcamDeviceWrap'),
+    webcamDevice: $('#webcamDevice'),
+    webcamPositionWrap: $('#webcamPositionWrap'),
+    webcamPosition: $('#webcamPosition'),
+    webcamSizeWrap: $('#webcamSizeWrap'),
+    webcamSize: $('#webcamSize'),
+    transitionWrap: $('#transitionWrap'),
+    transitionSelect: $('#transitionSelect'),
+    webcamPreview: $('#webcamPreview'),
+    webcamFxWrap: $('#webcamFxWrap'),
+    webcamFrame: $('#webcamFrame'),
+    webcamShadow: $('#webcamShadow'),
+    liveComposite: $('#liveComposite'),
+    sceneSwitcher: $('#sceneSwitcher'),
+    regionToggle: $('#regionToggle'),
+    regionEditor: $('#regionEditor'),
+    regionFrame: $('#regionFrame'),
+    regionImage: $('#regionImage'),
+    regionSelection: $('#regionSelection'),
+    regionLabel: $('#regionLabel'),
+    regionClear: $('#regionClear'),
+    regionDone: $('#regionDone'),
+    recordBtn: $('#recordBtn'),
+    pauseBtn: $('#pauseBtn'),
+    stopBtn: $('#stopBtn'),
+    pauseIconUse: $('#pauseIcon use'),
+    pauseLabel: $('#pauseLabel'),
+    dock: $('#dock'),
+    timer: $('#recTimer'),
+    meta: $('#recMeta'),
+    meter: $('#audioMeter'),
+    hint: $('#dockHint'),
+    liveStage: $('#liveStage'),
+    livePreview: $('#livePreview'),
+    liveSourceName: $('#liveSourceName'),
+    sourceGrid: $('#sourceGrid'),
+    sourceEmpty: $('#sourceEmpty'),
+    sourceEmptyTitle: $('#sourceEmptyTitle'),
+    sourceEmptyText: $('#sourceEmptyText'),
+    sourceCount: $('#sourceCount'),
+    stageHead: $('.stage-head'),
+    titlebarRec: $('#titlebarRec'),
+    titlebarTime: $('#titlebarRecTime'),
+  };
+
+  els.quality.innerHTML = Object.entries(QUALITY)
+    .map(([id, quality]) => `<option value="${id}">${quality.label}</option>`)
+    .join('');
+
+  els.meter.innerHTML = '<span></span>'.repeat(22);
+
+  recorder = new Recorder({
+    onTick: ({ elapsed, bytes, paused }) => {
+      els.timer.textContent = formatClock(elapsed);
+      els.titlebarTime.textContent = shortClock(elapsed);
+      if (paused) els.meta.textContent = 'Pausado';
+      else els.meta.textContent = `${formatBytes(bytes)} gravados`;
+    },
+    onLevel: (levels) => updateMeter(levels),
+    onStateChange: (snapshot) => applyRecordingState(snapshot),
+    onSaved: (entry) => handleSaved(entry),
+    onError: (error) => toast('Não foi possível concluir a gravação', error?.message || String(error), 'error'),
+    onWarning: (title, message) => toast(title, message, 'warn'),
+    onStopped: () => {
+      busy = false;
+      setBusy(false);
+    },
+  });
+
+  $('#sourceTabs').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-kind]');
+    if (!button || button.dataset.kind === state.sourceKind) return;
+    state.sourceKind = button.dataset.kind;
+    $$('#sourceTabs button').forEach((item) => item.classList.toggle('is-active', item === button));
+    renderSources();
+  });
+
+  $('#refreshSources').addEventListener('click', () => refreshSources());
+  $('#retrySources').addEventListener('click', () => refreshSources());
+
+  els.sourceGrid.addEventListener('click', (event) => {
+    const card = event.target.closest('.source-card');
+    if (!card) return;
+    state.selectedSourceId = card.dataset.id;
+    renderSources();
+  });
+
+  els.sourceGrid.addEventListener('dblclick', (event) => {
+    const card = event.target.closest('.source-card');
+    if (!card) return;
+    state.selectedSourceId = card.dataset.id;
+    renderSources();
+    handleRecord();
+  });
+
+  els.quality.addEventListener('change', () => updateSettings({ quality: els.quality.value }));
+
+  els.micToggle.addEventListener('change', async () => {
+    await updateSettings({ micEnabled: els.micToggle.checked });
+    els.micDeviceWrap.classList.toggle('is-hidden', !els.micToggle.checked);
+  });
+
+  els.micDevice.addEventListener('change', () => updateSettings({ micDeviceId: els.micDevice.value }));
+  els.systemToggle.addEventListener('change', () => updateSettings({ systemAudioEnabled: els.systemToggle.checked }));
+
+  els.webcamToggle.addEventListener('change', async () => {
+    await updateSettings({ webcamEnabled: els.webcamToggle.checked });
+    syncWebcamFields();
+  });
+  els.webcamDevice.addEventListener('change', () => updateSettings({ webcamDeviceId: els.webcamDevice.value }));
+  els.webcamPosition.addEventListener('change', () => {
+    els.webcamPreview.dataset.position = els.webcamPosition.value;
+    recorder?.setWebcamPosition(els.webcamPosition.value);
+    updateSettings({ webcamPosition: els.webcamPosition.value });
+  });
+  els.webcamSize.addEventListener('change', () => {
+    recorder?.setWebcamSize(els.webcamSize.value);
+    updateSettings({ webcamSize: els.webcamSize.value });
+  });
+  els.webcamFrame.addEventListener('change', () => {
+    recorder?.setWebcamFrame(els.webcamFrame.value);
+    updateSettings({ webcamFrame: els.webcamFrame.value });
+  });
+  els.webcamShadow.addEventListener('change', () => {
+    const enabled = els.webcamShadow.value === 'on';
+    recorder?.setWebcamShadow(enabled);
+    updateSettings({ webcamShadow: enabled });
+  });
+  els.transitionSelect.addEventListener('change', () => {
+    recorder?.setTransition(els.transitionSelect.value);
+    updateSettings({ transition: els.transitionSelect.value });
+  });
+
+  els.sceneSwitcher.addEventListener('click', (event) => {
+    const chip = event.target.closest('.scene-chip');
+    if (!chip || chip.disabled) return;
+    recorder?.setScene(chip.dataset.scene);
+    setSceneChips(recorder?.scene || 'screen');
+  });
+
+  els.regionToggle.addEventListener('click', () => setRegionMode(!regionMode));
+  els.regionDone.addEventListener('click', () => setRegionMode(false));
+  els.regionClear.addEventListener('click', () => {
+    region = null;
+    drawRegion();
+  });
+  els.regionImage.addEventListener('load', () => {
+    layoutRegionFrame();
+    drawRegion();
+  });
+  window.addEventListener('resize', () => {
+    if (regionMode) layoutRegionFrame();
+  });
+  bindRegionPicker();
+  bindWebcamDrag();
+
+  els.recordBtn.addEventListener('click', handleRecord);
+  els.pauseBtn.addEventListener('click', () => recorder.togglePause());
+  els.stopBtn.addEventListener('click', () => recorder.stop());
+
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshDevices());
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && regionMode) {
+      setRegionMode(false);
+      return;
+    }
+    if (!state.recording) return;
+    if (event.target instanceof Element && event.target.closest('input, select, textarea')) return;
+    const index = Number(event.key);
+    if (!Number.isInteger(index) || index < 1 || index > 5) return;
+    const chip = $$('#sceneSwitcher .scene-chip')[index - 1];
+    if (chip && !chip.disabled) chip.click();
+  });
+
+  syncRecordControls();
+  refreshDevices();
+}
+
+function syncWebcamFields() {
+  const enabled = Boolean(state.settings.webcamEnabled);
+  els.webcamDeviceWrap?.classList.toggle('is-hidden', !enabled);
+  els.webcamPositionWrap?.classList.toggle('is-hidden', !enabled);
+  els.webcamSizeWrap?.classList.toggle('is-hidden', !enabled);
+  els.webcamFxWrap?.classList.toggle('is-hidden', !enabled);
+  els.transitionWrap?.classList.toggle('is-hidden', !enabled);
+}
+
+function setSceneChips(scene) {
+  $$('#sceneSwitcher .scene-chip').forEach((chip) => {
+    const active = chip.dataset.scene === scene;
+    chip.classList.toggle('is-active', active);
+    chip.setAttribute('aria-pressed', String(active));
+    if (chip.dataset.scene !== 'screen') chip.disabled = !state.settings.webcamEnabled;
+  });
+}
+
+export function syncRecordControls() {
+  if (!els.quality) return;
+  els.quality.value = state.settings.quality;
+  els.micToggle.checked = Boolean(state.settings.micEnabled);
+  els.systemToggle.checked = Boolean(state.settings.systemAudioEnabled);
+  els.micDeviceWrap.classList.toggle('is-hidden', !state.settings.micEnabled);
+  if (state.settings.micDeviceId) els.micDevice.value = state.settings.micDeviceId;
+  els.webcamToggle.checked = Boolean(state.settings.webcamEnabled);
+  if (els.webcamPosition) els.webcamPosition.value = state.settings.webcamPosition || 'br';
+  if (els.webcamSize) els.webcamSize.value = state.settings.webcamSize || 'md';
+  if (els.webcamFrame) els.webcamFrame.value = state.settings.webcamFrame || 'ring';
+  if (els.webcamShadow) els.webcamShadow.value = state.settings.webcamShadow === false ? 'off' : 'on';
+  if (els.transitionSelect) els.transitionSelect.value = state.settings.transition || 'fade';
+  els.webcamPreview.dataset.position = state.settings.webcamPosition || 'br';
+  syncWebcamFields();
+  els.systemHint.textContent = state.info?.platform === 'linux'
+    ? 'Saída do sistema via monitor PipeWire/PulseAudio'
+    : 'Música, jogos e chamadas';
+}
+
+export async function refreshSources() {
+  const grid = $('#sourceGrid');
+  grid.classList.add('is-loading');
+  try {
+    state.sources = await window.aura.listSources();
+  } catch (error) {
+    console.error('[aura] sources', error);
+    state.sources = [];
+  }
+  grid.classList.remove('is-loading');
+  renderSources();
+}
+
+function renderSources() {
+  if (!els.sourceGrid) return;
+  if (regionMode) {
+    els.sourceGrid.hidden = true;
+    els.sourceEmpty.hidden = true;
+    return;
+  }
+  const filtered = state.sources.filter((source) => source.kind === state.sourceKind);
+  els.sourceCount.textContent = `${filtered.length} ${filtered.length === 1 ? 'fonte' : 'fontes'}`;
+
+  if (!filtered.length) {
+    els.sourceGrid.innerHTML = '';
+    els.sourceGrid.hidden = true;
+    els.sourceEmpty.hidden = false;
+    if (state.info?.platform === 'linux' && state.info?.sessionType === 'wayland') {
+      els.sourceEmptyTitle.textContent = 'Wayland pede permissão';
+      els.sourceEmptyText.textContent = 'No Wayland a captura passa pelo portal do sistema. Tente atualizar as fontes para abrir o seletor do sistema.';
+    } else {
+      els.sourceEmptyTitle.textContent = 'Nenhuma fonte visível';
+      els.sourceEmptyText.textContent = 'Não encontramos telas ou janelas para capturar.';
+    }
+    return;
+  }
+
+  els.sourceGrid.hidden = false;
+  els.sourceEmpty.hidden = true;
+
+  if (!filtered.some((source) => source.id === state.selectedSourceId)) {
+    state.selectedSourceId = filtered[0].id;
+  }
+
+  els.sourceGrid.innerHTML = filtered.map((source) => `
+    <button class="source-card ${source.id === state.selectedSourceId ? 'is-selected' : ''}"
+            data-id="${escapeHtml(source.id)}" title="${escapeHtml(source.name)}">
+      <span class="source-thumb-wrap">
+        ${source.thumbnail
+          ? `<img class="source-thumb" src="${source.thumbnail}" alt="">`
+          : `<span class="source-thumb-fallback">${icon(source.kind === 'screen' ? 'screen' : 'window')}</span>`}
+        <span class="source-check">${icon('check')}</span>
+      </span>
+      <span class="source-meta">
+        ${source.appIcon ? `<img class="source-appicon" src="${source.appIcon}" alt="">` : ''}
+        <span class="source-name">${escapeHtml(source.name)}</span>
+      </span>
+    </button>`).join('');
+}
+
+function updateMeter(levels) {
+  const bars = els.meter.children;
+  for (let index = 0; index < bars.length; index += 1) {
+    const value = levels ? Math.max(0.12, Math.min(1, levels[index] || 0)) : 0.12;
+    bars[index].style.transform = `scaleY(${value.toFixed(3)})`;
+  }
+}
+
+function setBusy(value) {
+  els.recordBtn.classList.toggle('is-busy', value);
+  els.recordBtn.disabled = value;
+  els.recordBtn.setAttribute('aria-busy', String(value));
+}
+
+function applyRecordingState({ recording, paused }) {
+  state.recording = Boolean(recording);
+  state.paused = Boolean(paused) && Boolean(recording);
+
+  els.dock.classList.toggle('is-recording', state.recording);
+  els.dock.classList.toggle('is-paused', state.paused);
+  els.pauseBtn.hidden = !state.recording;
+  els.stopBtn.hidden = !state.recording;
+  els.titlebarRec.hidden = !state.recording;
+  els.recordBtn.setAttribute('aria-label', state.recording ? 'Parar gravação' : 'Iniciar gravação');
+  els.pauseIconUse.setAttribute('href', state.paused ? '#i-play' : '#i-pause');
+  els.pauseLabel.textContent = state.paused ? 'Retomar' : 'Pausar';
+  els.hint.textContent = state.recording
+    ? (state.paused ? 'Gravação pausada. Retome quando quiser.' : 'Gravando. Pode minimizar: a captura continua.')
+    : 'Escolha uma tela ou janela e toque para gravar.';
+
+  if (state.recording) {
+    els.meta.textContent = state.paused ? 'Pausado' : 'Gravando…';
+  } else {
+    els.timer.textContent = '00:00:00';
+    els.meta.textContent = 'Pronto para gravar';
+    els.titlebarTime.textContent = '00:00';
+    updateMeter(null);
+    hideLiveStage();
+  }
+}
+
+function showLiveStage(source) {
+  els.liveStage.hidden = false;
+  els.sourceGrid.hidden = true;
+  els.sourceEmpty.hidden = true;
+  els.regionEditor.hidden = true;
+  els.stageHead.hidden = true;
+  els.liveSourceName.textContent = 'Preparando captura…';
+  els.webcamPreview.dataset.position = state.settings.webcamPosition || 'br';
+  els.sceneSwitcher.hidden = false;
+}
+
+function hideLiveStage() {
+  if (!els.liveStage) return;
+  els.liveStage.hidden = true;
+  els.stageHead.hidden = false;
+  els.sceneSwitcher.hidden = true;
+  if (els.webcamPreview) {
+    els.webcamPreview.hidden = true;
+    els.webcamPreview.srcObject = null;
+  }
+  renderRegionEditor();
+}
+
+async function handleRecord() {
+  if (busy || countdownActive || recorder.stopping) return;
+  if (recorder.active) {
+    recorder.stop();
+    return;
+  }
+
+  const source = state.sources.find((item) => item.id === state.selectedSourceId);
+  if (!source) {
+    if (!state.sources.length) {
+      toast('Carregando fontes…', 'Aguarde um instante e toque em gravar novamente.', 'info');
+      refreshSources();
+    } else {
+      toast('Escolha uma fonte', 'Selecione uma tela ou janela para gravar.', 'warn');
+    }
+    return;
+  }
+
+  busy = true;
+  setBusy(true);
+  showLiveStage(source);
+  try {
+    await recorder.prepare({
+      sourceId: source.id,
+      sourceName: source.name,
+      sourceKind: source.kind,
+      quality: state.settings.quality,
+      micEnabled: Boolean(state.settings.micEnabled),
+      micDeviceId: state.settings.micDeviceId,
+      systemAudioEnabled: Boolean(state.settings.systemAudioEnabled),
+      webcamEnabled: Boolean(state.settings.webcamEnabled),
+      webcamDeviceId: state.settings.webcamDeviceId,
+      webcamPosition: state.settings.webcamPosition,
+      webcamSize: state.settings.webcamSize,
+      webcamFrame: state.settings.webcamFrame,
+      webcamShadow: state.settings.webcamShadow,
+      webcamX: state.settings.webcamX,
+      webcamY: state.settings.webcamY,
+      transition: state.settings.transition,
+      region: region ? { ...region } : null,
+      webcamPreviewVideo: els.webcamPreview,
+      compositeCanvas: els.liveComposite,
+      previewVideo: els.livePreview,
+    });
+    refreshDevices();
+    setSceneChips(recorder.scene);
+    els.liveSourceName.textContent = source.name;
+    countdownActive = true;
+    await runCountdown(state.settings.countdown);
+    countdownActive = false;
+    await recorder.begin();
+  } catch (error) {
+    countdownActive = false;
+    recorder.dispose();
+    hideLiveStage();
+    toast('Não foi possível iniciar', error?.message || String(error), 'error');
+  } finally {
+    busy = false;
+    setBusy(false);
+  }
+}
+
+function handleSaved(entry) {
+  toast('Gravação salva', entry.name, 'success');
+  addSavedEntry(entry);
+  if (state.settings.format === 'mp4') {
+    convertEntry(entry, { auto: true });
+  }
+}
+
+async function refreshDevices() {
+  let devices = [];
+  try {
+    devices = await navigator.mediaDevices.enumerateDevices();
+  } catch {
+    devices = [];
+  }
+  state.micDevices = devices.filter((device) => device.kind === 'audioinput');
+  state.webcamDevices = devices.filter((device) => device.kind === 'videoinput');
+  fillDeviceSelect(els.micDevice, state.micDevices, 'Padrão do sistema', 'Dispositivo', state.settings.micDeviceId);
+  fillDeviceSelect(els.webcamDevice, state.webcamDevices, 'Câmera padrão', 'Câmera', state.settings.webcamDeviceId);
+}
+
+function fillDeviceSelect(select, devices, defaultLabel, namePrefix, selectedId) {
+  if (!select) return;
+  select.innerHTML = [
+    `<option value="">${defaultLabel}</option>`,
+    ...devices.map((device, index) => (
+      `<option value="${escapeHtml(device.deviceId)}">${escapeHtml(device.label || `${namePrefix} ${index + 1}`)}</option>`
+    )),
+  ].join('');
+  select.value = devices.some((device) => device.deviceId === selectedId) ? selectedId : '';
+}
+
+/* Region picker ---------------------------------------------------------- */
+
+function setRegionMode(enabled) {
+  if (enabled) {
+    const source = state.sources.find((item) => item.id === state.selectedSourceId);
+    if (!source) {
+      toast('Escolha uma fonte', 'Selecione uma tela ou janela antes de recortar.', 'warn');
+      return;
+    }
+    if (!source.thumbnail) {
+      toast('Sem prévia', 'Esta fonte não expôs uma imagem para recorte.', 'warn');
+      return;
+    }
+  }
+  regionMode = Boolean(enabled);
+  els.regionToggle.classList.toggle('is-active', regionMode);
+  renderRegionEditor();
+}
+
+function renderRegionEditor() {
+  if (!els.regionEditor) return;
+  if (!regionMode) {
+    els.regionEditor.hidden = true;
+    renderSources();
+    return;
+  }
+  const source = state.sources.find((item) => item.id === state.selectedSourceId);
+  if (!source) {
+    regionMode = false;
+    els.regionToggle.classList.remove('is-active');
+    els.regionEditor.hidden = true;
+    renderSources();
+    return;
+  }
+  els.regionEditor.hidden = false;
+  els.sourceGrid.hidden = true;
+  els.sourceEmpty.hidden = true;
+  if (els.regionImage.dataset.source !== source.id) {
+    els.regionImage.dataset.source = source.id;
+    els.regionImage.src = source.thumbnail || '';
+  }
+  if (els.regionImage.complete && els.regionImage.naturalWidth) {
+    layoutRegionFrame();
+    drawRegion();
+  }
+}
+
+function layoutRegionFrame() {
+  const image = els.regionImage;
+  const editor = els.regionEditor;
+  if (!image || !editor || editor.hidden) return;
+  const aspect = (image.naturalWidth || 16) / (image.naturalHeight || 9);
+  const toolbar = editor.querySelector('.region-toolbar');
+  const availableWidth = editor.clientWidth - 4;
+  const availableHeight = editor.clientHeight - (toolbar?.offsetHeight || 0) - 12;
+  if (availableWidth <= 0 || availableHeight <= 0) return;
+  let width = availableWidth;
+  let height = width / aspect;
+  if (height > availableHeight) {
+    height = availableHeight;
+    width = height * aspect;
+  }
+  els.regionFrame.style.width = `${Math.max(160, Math.floor(width))}px`;
+  els.regionFrame.style.height = `${Math.max(90, Math.floor(height))}px`;
+}
+
+function drawRegion() {
+  if (!els.regionSelection) return;
+  if (!region) {
+    els.regionSelection.hidden = true;
+    return;
+  }
+  els.regionSelection.hidden = false;
+  els.regionSelection.style.left = `${region.x * 100}%`;
+  els.regionSelection.style.top = `${region.y * 100}%`;
+  els.regionSelection.style.width = `${region.w * 100}%`;
+  els.regionSelection.style.height = `${region.h * 100}%`;
+  els.regionLabel.textContent = `${Math.round(region.w * 100)}% × ${Math.round(region.h * 100)}%`;
+}
+
+function regionPoint(event) {
+  const rect = els.regionFrame.getBoundingClientRect();
+  return {
+    x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+    y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+  };
+}
+
+function bindRegionPicker() {
+  const frame = els.regionFrame;
+  frame.addEventListener('pointerdown', (event) => {
+    if (!regionMode) return;
+    event.preventDefault();
+    try { frame.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    regionDragStart = regionPoint(event);
+    region = { x: regionDragStart.x, y: regionDragStart.y, w: 0, h: 0 };
+    drawRegion();
+  });
+  frame.addEventListener('pointermove', (event) => {
+    if (!regionDragStart) return;
+    const point = regionPoint(event);
+    region = {
+      x: Math.min(regionDragStart.x, point.x),
+      y: Math.min(regionDragStart.y, point.y),
+      w: Math.abs(point.x - regionDragStart.x),
+      h: Math.abs(point.y - regionDragStart.y),
+    };
+    drawRegion();
+  });
+  const endDrag = () => {
+    if (!regionDragStart) return;
+    regionDragStart = null;
+    if (!region || region.w < 0.03 || region.h < 0.03) region = null;
+    drawRegion();
+  };
+  frame.addEventListener('pointerup', endDrag);
+  frame.addEventListener('pointercancel', endDrag);
+}
+
+/* Free webcam placement -------------------------------------------------- */
+
+function canvasPoint(event) {
+  const canvas = els.liveComposite;
+  const rect = canvas.getBoundingClientRect();
+  const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+  const drawWidth = canvas.width * scale;
+  const drawHeight = canvas.height * scale;
+  const offsetX = rect.left + (rect.width - drawWidth) / 2;
+  const offsetY = rect.top + (rect.height - drawHeight) / 2;
+  return {
+    x: (event.clientX - offsetX) / drawWidth,
+    y: (event.clientY - offsetY) / drawHeight,
+  };
+}
+
+function bindWebcamDrag() {
+  const canvas = els.liveComposite;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!recorder || recorder.scene !== 'custom' || canvas.hidden || !canvas.width) return;
+    const point = canvasPoint(event);
+    if (!recorder.hitTestWebcam(point.x, point.y)) return;
+    event.preventDefault();
+    draggingWebcam = true;
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    canvas.classList.add('is-dragging-webcam');
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!recorder || canvas.hidden || !canvas.width) return;
+    const point = canvasPoint(event);
+    if (draggingWebcam) {
+      recorder.setWebcamCenter(point.x, point.y);
+    } else if (recorder.scene === 'custom') {
+      canvas.classList.toggle('is-over-webcam', recorder.hitTestWebcam(point.x, point.y));
+    }
+  });
+  canvas.addEventListener('pointerup', async (event) => {
+    canvas.classList.remove('is-dragging-webcam');
+    canvas.classList.remove('is-over-webcam');
+    if (!draggingWebcam) return;
+    draggingWebcam = false;
+    try { canvas.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+    const center = recorder?.getWebcamCenter?.();
+    if (center) await updateSettings({ webcamX: center.x, webcamY: center.y });
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (!draggingWebcam) canvas.classList.remove('is-over-webcam');
+  });
+}
+
+export function shortcutToggleRecord() {
+  handleRecord();
+}
+
+export function shortcutTogglePause() {
+  if (recorder?.active) recorder.togglePause();
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.aura.recorder</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Aura Recorder</name>
+  <summary>Gravador de tela elegante com liquid glass</summary>
+  <description>
+    <p>
+      Aura Recorder é um gravador de tela para desktop com uma interface líquida e
+      translúcida. Grave telas ou janelas inteiras, com microfone e áudio do sistema,
+      pause e retome quando quiser e organize tudo em uma galeria integrada.
+    </p>
+    <p>
+      As gravações são salvas em WebM e podem ser convertidas para MP4 com o FFmpeg.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.aura.recorder.desktop</launchable>
+  <provides>
+    <binary>aura-recorder</binary>
+  </provides>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Recorder</category>
+  </categories>
+  <url type="homepage">https://github.com/aura-recorder/aura-recorder</url>
+  <developer_name>Aura Recorder</developer_name>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-17">
+      <description>
+        <p>Primeira versão: captura de tela e janela, áudio do sistema e microfone, galeria e conversão para MP4.</p>
+      </description>
+    </release>
+  </releases>
+</component>

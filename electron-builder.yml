@@ -1,0 +1,113 @@
+appId: com.aura.recorder
+productName: Aura Recorder
+copyright: Copyright © 2026 Aura Recorder
+
+directories:
+  buildResources: build
+  output: dist
+
+files:
+  - electron/**/*
+  - src/**/*
+  - package.json
+  - LICENSE
+
+asar: true
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+
+compression: maximum
+electronLanguages:
+  - pt-BR
+  - en-US
+
+win:
+  icon: build/icon.ico
+  executableName: AuraRecorder
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: msi
+      arch: [x64]
+
+nsis:
+  artifactName: Aura-Recorder-${version}-${arch}-Setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Aura Recorder
+  uninstallDisplayName: Aura Recorder
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  deleteAppDataOnUninstall: false
+  license: LICENSE
+
+msi:
+  artifactName: Aura-Recorder-${version}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: Aura Recorder
+
+linux:
+  icon: build/icons
+  category: AudioVideo
+  executableName: aura-recorder
+  maintainer: ronney13 <ronney13@users.noreply.github.com>
+  vendor: Aura Recorder
+  syncDesktopName: true
+  synopsis: Gravador de tela elegante com liquid glass
+  description: Gravador de tela para desktop com captura de áudio do sistema e microfone, galeria integrada e conversão para MP4.
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+    - target: rpm
+      arch: [x64]
+    - target: pacman
+      arch: [x64]
+  desktop:
+    entry:
+      Name: Aura Recorder
+      Comment: Grave sua tela com aura
+      StartupWMClass: aura-recorder
+
+flatpak:
+  runtime: org.freedesktop.Platform
+  runtimeVersion: "24.08"
+  base: org.electronjs.Electron2.BaseApp
+  baseVersion: "24.08"
+  useWaylandFlags: true
+  artifactName: Aura-Recorder-${version}-${arch}.flatpak
+  finishArgs:
+    - --share=ipc
+    - --socket=wayland
+    - --socket=fallback-x11
+    - --device=dri
+    - --socket=pulseaudio
+    - --filesystem=xdg-videos:create
+    - --filesystem=xdg-desktop:create
+    - --filesystem=xdg-documents:create
+    - --filesystem=xdg-run/pipewire-0
+    - --talk-name=org.freedesktop.portal.Desktop
+    - --talk-name=org.freedesktop.Notifications
+
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2
+    - libpulse0
+    - libgbm1

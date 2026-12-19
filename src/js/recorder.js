@@ -1,0 +1,958 @@
+// Capture engine: screen stream + audio mixing + MediaRecorder.
+// Chunks are streamed to the main process and written to disk as they arrive.
+
+import { state, QUALITY } from './store.js';
+
+const BAR_COUNT = 22;
+
+function isWindows() {
+  return state.info?.platform === 'win32';
+}
+
+function isMac() {
+  return state.info?.platform === 'darwin';
+}
+
+function pickMime() {
+  const candidates = [
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9,opus',
+    'video/webm',
+  ];
+  for (const mime of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
+      return { mime, extension: 'webm' };
+    }
+  }
+  return { mime: '', extension: 'webm' };
+}
+
+function captureErrorMessage(error) {
+  if (!error) return 'Não foi possível capturar a tela.';
+  const name = error.name || '';
+  if (name === 'NotAllowedError') return 'A captura foi bloqueada pelo sistema. Verifique as permissões de gravação de tela e tente novamente.';
+  if (name === 'NotFoundError') return 'Nenhuma tela ou janela disponível para captura.';
+  if (name === 'NotReadableError') return 'O sistema não conseguiu ler a tela. Feche outros apps de captura e tente de novo.';
+  if (name === 'OverconstrainedError') return 'A qualidade escolhida não é suportada por esta tela. Tente outra qualidade.';
+  if (name === 'AbortError') return 'A captura foi interrompida. Tente novamente.';
+  return `Não foi possível capturar a tela (${name || 'erro'}: ${error.message || error}).`;
+}
+
+export class Recorder {
+  constructor(handlers = {}) {
+    this.handlers = handlers;
+    this.options = null;
+    this.mediaRecorder = null;
+    this.stream = null;
+    this.displayStream = null;
+    this.micStream = null;
+    this.monitorStream = null;
+    this.webcamStream = null;
+    this.compositeStream = null;
+    this.canvas = null;
+    this.canvasContext = null;
+    this.drawTimer = null;
+    this.targetFps = 30;
+    this.scene = 'screen';
+    this.transitionCanvas = null;
+    this.transitionAt = 0;
+    this.transitionActive = false;
+    this.transitionStyle = 'fade';
+    this.audioContext = null;
+    this.analyser = null;
+    this.frequencyData = null;
+    this.token = null;
+    this.mime = 'video/webm';
+    this.bitrate = 8000000;
+    this.bytes = 0;
+    this.writeQueue = Promise.resolve();
+    this.tickTimer = null;
+    this.meterRaf = null;
+    this.startedAt = 0;
+    this.accumulated = 0;
+    this.paused = false;
+    this.stopping = false;
+    this.failed = false;
+    this.videoSettings = { width: 0, height: 0 };
+  }
+
+  get active() {
+    return Boolean(this.mediaRecorder) && this.mediaRecorder.state !== 'inactive';
+  }
+
+  async prepare(options) {
+    this.options = options;
+    this.failed = false;
+    this.stopping = false;
+    this.paused = false;
+    this.accumulated = 0;
+    this.bytes = 0;
+    this.token = null;
+    this.writeQueue = Promise.resolve();
+
+    await window.aura.prepareCapture({
+      sourceId: options.sourceId,
+      systemAudio: Boolean(options.systemAudioEnabled),
+    });
+
+    const quality = QUALITY[options.quality] || QUALITY['1080p60'];
+    this.bitrate = quality.bitrate;
+
+    const systemAudioThroughCapture = Boolean(options.systemAudioEnabled) && (isWindows() || isMac());
+    const videoConstraints = {
+      frameRate: { ideal: quality.fps, max: quality.fps },
+      width: { max: quality.width },
+      height: { max: quality.height },
+    };
+
+    // Capture is attempted from the richest setup to the most compatible one:
+    // full quality + system audio -> video only -> plain video.
+    let displayStream = null;
+    let lastError = null;
+    const attempts = [];
+    if (systemAudioThroughCapture) attempts.push({ video: videoConstraints, audio: true });
+    attempts.push({ video: videoConstraints, audio: false });
+    attempts.push({ video: true, audio: false });
+
+    for (let index = 0; index < attempts.length; index += 1) {
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia(attempts[index]);
+        if (index > 0 && systemAudioThroughCapture) {
+          this.handlers.onWarning?.('Áudio do sistema indisponível', 'A gravação seguirá sem a saída de áudio do computador.');
+        } else if (index === attempts.length - 1 && index > 0) {
+          this.handlers.onWarning?.('Qualidade reduzida', 'Sua tela não aceitou as restrições escolhidas; gravando no formato nativo.');
+        }
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!displayStream) {
+      throw new Error(captureErrorMessage(lastError));
+    }
+    this.displayStream = displayStream;
+
+    const audioSources = [];
+
+    const displayAudio = this.displayStream.getAudioTracks()[0];
+    if (displayAudio) audioSources.push({ track: displayAudio, gain: 0.9 });
+
+    if (options.micEnabled) {
+      try {
+        this.micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: options.micDeviceId ? { exact: options.micDeviceId } : undefined,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+        const micTrack = this.micStream.getAudioTracks()[0];
+        if (micTrack) audioSources.push({ track: micTrack, gain: 1.15 });
+      } catch {
+        this.handlers.onWarning?.('Microfone indisponível', 'A gravação seguirá sem a sua voz.');
+      }
+    }
+
+    // On Linux the system audio comes from a PipeWire/PulseAudio monitor source.
+    if (options.systemAudioEnabled && !isWindows() && !isMac()) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const monitor = devices.find((device) => device.kind === 'audioinput' && /monitor/i.test(device.label));
+        if (monitor) {
+          this.monitorStream = await navigator.mediaDevices.getUserMedia({
+            audio: { deviceId: { exact: monitor.deviceId } },
+            video: false,
+          });
+          const monitorTrack = this.monitorStream.getAudioTracks()[0];
+          if (monitorTrack) audioSources.push({ track: monitorTrack, gain: 0.9 });
+        } else {
+          this.handlers.onWarning?.('Áudio do sistema no Linux', 'Nenhuma fonte "Monitor" encontrada. Ative um monitor de saída no PipeWire/PulseAudio.');
+        }
+      } catch {
+        this.handlers.onWarning?.('Áudio do sistema no Linux', 'Não foi possível capturar a saída de áudio do sistema.');
+      }
+    }
+
+    const videoTrack = this.displayStream.getVideoTracks()[0];
+    if (!videoTrack) throw new Error('Nenhum vídeo foi capturado. Selecione outra fonte.');
+
+    videoTrack.addEventListener('ended', () => {
+      if (this.active && !this.stopping) this.stop();
+    });
+
+    if (options.previewVideo) {
+      options.previewVideo.srcObject = this.displayStream;
+      try {
+        await options.previewVideo.play();
+      } catch {
+        /* preview is a nicety */
+      }
+    }
+
+    // getSettings() may omit dimensions on Windows display capture, so the
+    // preview element is the reliable source for the composite canvas size.
+    const trackSettings = videoTrack.getSettings?.() || {};
+    this.videoSettings = {
+      width: trackSettings.width || options.previewVideo?.videoWidth || 0,
+      height: trackSettings.height || options.previewVideo?.videoHeight || 0,
+    };
+
+    if ((!this.videoSettings.width || !this.videoSettings.height) && options.previewVideo) {
+      await new Promise((resolve) => {
+        const video = options.previewVideo;
+        if (video.videoWidth) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(resolve, 1000);
+        video.addEventListener('loadedmetadata', () => {
+          clearTimeout(timer);
+          resolve();
+        }, { once: true });
+      });
+      this.videoSettings = {
+        width: options.previewVideo.videoWidth || this.videoSettings.width,
+        height: options.previewVideo.videoHeight || this.videoSettings.height,
+      };
+    }
+
+    if (options.webcamEnabled) {
+      await this.startWebcam(options);
+    }
+
+    let outputVideoTrack = videoTrack;
+    if (this.webcamStream || this.options?.region) {
+      this.setupComposite(quality);
+      const compositeTrack = this.compositeStream?.getVideoTracks()[0];
+      if (compositeTrack) outputVideoTrack = compositeTrack;
+    }
+
+    const mixedAudio = await this.mixAudio(audioSources).catch((error) => {
+      console.error('[aura] audio mix failed', error);
+      window.aura.log?.(`audio mix failed: ${error?.name || 'Error'}: ${error?.message || error}`);
+      this.handlers.onWarning?.('Áudio indisponível', 'Seguindo com a gravação apenas de vídeo.');
+      return null;
+    });
+    this.stream = new MediaStream([outputVideoTrack, ...(mixedAudio ? [mixedAudio] : [])]);
+    return true;
+  }
+
+  async startWebcam(options) {
+    try {
+      this.webcamStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: options.webcamDeviceId ? { exact: options.webcamDeviceId } : undefined,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
+        audio: false,
+      });
+      const camTrack = this.webcamStream.getVideoTracks()[0];
+      if (!camTrack) throw new Error('A webcam não forneceu vídeo.');
+      const preview = options.webcamPreviewVideo;
+      if (preview) {
+        preview.srcObject = this.webcamStream;
+        preview.dataset.position = options.webcamPosition || 'br';
+        preview.hidden = false;
+        try {
+          await preview.play();
+        } catch {
+          /* preview is a nicety */
+        }
+      }
+    } catch (error) {
+      window.aura.log?.(`webcam failed: ${error?.name || 'Error'}: ${error?.message || error}`);
+      this.handlers.onWarning?.('Câmera indisponível', 'A gravação seguirá sem a webcam.');
+      this.webcamStream?.getTracks().forEach((track) => track.stop());
+      this.webcamStream = null;
+      if (options.webcamPreviewVideo) {
+        options.webcamPreviewVideo.hidden = true;
+        options.webcamPreviewVideo.srcObject = null;
+      }
+    }
+  }
+
+  setupComposite(quality) {
+    const screen = this.options?.previewVideo;
+    const baseWidth = screen?.videoWidth || this.videoSettings.width;
+    const baseHeight = screen?.videoHeight || this.videoSettings.height;
+    if (!baseWidth || !baseHeight) return;
+
+    const region = this.options?.region;
+    const width = region ? Math.max(16, Math.round((baseWidth * region.w) / 2) * 2) : baseWidth;
+    const height = region ? Math.max(16, Math.round((baseHeight * region.h) / 2) * 2) : baseHeight;
+    this.videoSettings = { width, height };
+
+    // A smaller output needs less bitrate; keep a floor for crisp text.
+    const areaRatio = (width * height) / (baseWidth * baseHeight);
+    this.bitrate = Math.max(2_000_000, Math.round(this.bitrate * Math.max(0.35, areaRatio)));
+
+    const canvas = this.options?.compositeCanvas || document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    this.canvas = canvas;
+    this.canvasContext = canvas.getContext('2d', { alpha: false });
+    if (!this.canvasContext) return;
+    this.scene = this.webcamStream ? 'screen-cam' : 'screen';
+    this.transitionStyle = this.options?.transition || 'fade';
+    this.targetFps = Math.min(Number(quality.fps) || 30, 30);
+    const interval = Math.max(15, Math.round(1000 / this.targetFps));
+    // setInterval keeps compositing alive when the window is minimized.
+    this.drawTimer = setInterval(() => this.drawCompositeFrame(), interval);
+    this.compositeStream = this.canvas.captureStream(this.targetFps);
+    if (this.options?.compositeCanvas) {
+      this.options.compositeCanvas.hidden = false;
+    }
+  }
+
+  drawCompositeFrame() {
+    const context = this.canvasContext;
+    if (!context) return;
+    const { width, height } = this.videoSettings;
+    try {
+      const transitioning = this.transitionActive && this.transitionCanvas;
+      const progress = transitioning ? Math.min(1, (performance.now() - this.transitionAt) / 450) : 1;
+      const eased = progress < 0.5
+        ? 2 * progress * progress
+        : 1 - ((-2 * progress + 2) ** 2) / 2;
+
+      if (transitioning && this.transitionStyle === 'slide') {
+        context.save();
+        context.translate(-eased * width, 0);
+        context.drawImage(this.transitionCanvas, 0, 0, width, height);
+        context.translate(width, 0);
+        this.drawScene(context, width, height);
+        context.restore();
+      } else {
+        this.drawScene(context, width, height);
+        if (transitioning) {
+          if (this.transitionStyle === 'black') {
+            if (progress < 0.5) {
+              context.drawImage(this.transitionCanvas, 0, 0, width, height);
+            }
+            context.fillStyle = `rgba(0, 0, 0, ${1 - Math.abs(1 - progress * 2)})`;
+            context.fillRect(0, 0, width, height);
+          } else {
+            context.save();
+            context.globalAlpha = 1 - eased;
+            context.drawImage(this.transitionCanvas, 0, 0, width, height);
+            context.restore();
+          }
+        }
+      }
+
+      if (transitioning && progress >= 1) {
+        this.transitionActive = false;
+        this.transitionCanvas = null;
+      }
+    } catch {
+      /* skip a damaged frame */
+    }
+  }
+
+  drawScene(context, width, height) {
+    const cam = this.options?.webcamPreviewVideo;
+    const camReady = Boolean(cam && cam.readyState >= 2 && cam.videoWidth);
+
+    if (this.scene === 'cam' && camReady) {
+      drawCoverInto(context, cam, 0, 0, width, height);
+      return;
+    }
+
+    if (this.scene === 'split' && camReady) {
+      const margin = Math.round(width * 0.018);
+      const gap = Math.round(width * 0.014);
+      const camWidth = Math.round(width * 0.3);
+      const areaHeight = height - margin * 2;
+      const screenWidth = width - camWidth - gap - margin * 2;
+      const radius = Math.round(Math.min(areaHeight, screenWidth) * 0.03);
+
+      context.save();
+      context.beginPath();
+      context.roundRect(margin, margin, screenWidth, areaHeight, radius);
+      context.clip();
+      this.drawScreenInto(context, margin, margin, screenWidth, areaHeight);
+      context.restore();
+
+      const camX = margin + screenWidth + gap;
+      context.save();
+      context.beginPath();
+      context.roundRect(camX, margin, camWidth, areaHeight, radius);
+      context.clip();
+      drawCoverInto(context, cam, camX, margin, camWidth, areaHeight);
+      context.restore();
+
+      const lineWidth = Math.max(2, Math.round(width * 0.0018));
+      context.save();
+      context.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      context.lineWidth = lineWidth;
+      context.beginPath();
+      context.roundRect(camX + lineWidth / 2, margin + lineWidth / 2, camWidth - lineWidth, areaHeight - lineWidth, radius);
+      context.stroke();
+      context.restore();
+      return;
+    }
+
+    this.drawScreenInto(context, 0, 0, width, height);
+
+    if (this.scene === 'screen-cam' && camReady) {
+      drawWebcamBubble(context, cam, width, height, this.webcamConfig(false));
+    } else if (this.scene === 'custom' && camReady) {
+      drawWebcamBubble(context, cam, width, height, this.webcamConfig(true));
+    }
+  }
+
+  drawScreenInto(context, dx, dy, dw, dh) {
+    const screen = this.options?.previewVideo;
+    if (!screen || screen.readyState < 2) return;
+    const videoWidth = screen.videoWidth;
+    const videoHeight = screen.videoHeight;
+    const region = this.options?.region;
+    const sourceX = region ? region.x * videoWidth : 0;
+    const sourceY = region ? region.y * videoHeight : 0;
+    const sourceWidth = region ? Math.max(1, region.w * videoWidth) : videoWidth;
+    const sourceHeight = region ? Math.max(1, region.h * videoHeight) : videoHeight;
+
+    const scale = Math.max(dw / sourceWidth, dh / sourceHeight);
+    const cropWidth = dw / scale;
+    const cropHeight = dh / scale;
+    context.drawImage(
+      screen,
+      sourceX + (sourceWidth - cropWidth) / 2,
+      sourceY + (sourceHeight - cropHeight) / 2,
+      cropWidth,
+      cropHeight,
+      dx,
+      dy,
+      dw,
+      dh,
+    );
+  }
+
+  async mixAudio(sources) {
+    if (!sources.length) {
+      this.analyser = null;
+      return null;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    this.audioContext = new AudioCtx();
+    if (this.audioContext.state === 'suspended') {
+      await this.audioContext.resume().catch(() => {});
+    }
+    const destination = this.audioContext.createMediaStreamDestination();
+    this.analyser = this.audioContext.createAnalyser();
+    this.analyser.fftSize = 512;
+    this.analyser.smoothingTimeConstant = 0.75;
+    this.frequencyData = new Uint8Array(this.analyser.frequencyBinCount);
+
+    for (const { track, gain } of sources) {
+      const input = this.audioContext.createMediaStreamSource(new MediaStream([track]));
+      const gainNode = this.audioContext.createGain();
+      gainNode.gain.value = gain ?? 1;
+      input.connect(gainNode);
+      gainNode.connect(destination);
+      // MediaStreamAudioDestinationNode has no outputs, so the meter taps
+      // the gain stage instead of the destination.
+      gainNode.connect(this.analyser);
+    }
+    return destination.stream.getAudioTracks()[0] || null;
+  }
+
+  async begin() {
+    if (!this.stream) throw new Error('A captura não foi preparada.');
+    const videoTrack = this.stream.getVideoTracks()[0];
+    if (!videoTrack || videoTrack.readyState !== 'live') {
+      throw new Error('A fonte escolhida foi encerrada antes de começar.');
+    }
+
+    const mimeInfo = pickMime();
+    const recorderOptions = {
+      videoBitsPerSecond: this.bitrate,
+      audioBitsPerSecond: 160000,
+    };
+    if (mimeInfo.mime) recorderOptions.mimeType = mimeInfo.mime;
+
+    let mediaRecorder;
+    try {
+      mediaRecorder = new MediaRecorder(this.stream, recorderOptions);
+    } catch (error) {
+      const videoOnly = new MediaStream(this.stream.getVideoTracks());
+      window.aura.log?.(`MediaRecorder fallback: ${error?.name || 'Error'}: ${error?.message || error}`);
+      this.handlers.onWarning?.('Áudio incompatível', 'Gravando apenas o vídeo.');
+      mediaRecorder = new MediaRecorder(videoOnly, { videoBitsPerSecond: this.bitrate });
+      this.stream = videoOnly;
+    }
+    this.mediaRecorder = mediaRecorder;
+    this.mime = this.mediaRecorder.mimeType || mimeInfo.mime || 'video/webm';
+    const extension = this.mime.includes('mp4') ? 'mp4' : 'webm';
+
+    const session = await window.aura.recording.begin({ extension });
+    this.token = session.token;
+
+    this.mediaRecorder.addEventListener('dataavailable', (event) => {
+      if (!event.data || !event.data.size) return;
+      const blob = event.data;
+      this.bytes += blob.size;
+      this.writeQueue = this.writeQueue
+        .then(async () => {
+          const buffer = new Uint8Array(await blob.arrayBuffer());
+          if (this.token) window.aura.recording.chunk(this.token, buffer);
+        })
+        .catch((error) => console.error('[aura] chunk error', error));
+    });
+
+    this.mediaRecorder.addEventListener('stop', () => this.finalize());
+    this.mediaRecorder.addEventListener('error', (event) => {
+      this.fail(event.error || new Error('A gravação falhou inesperadamente.'));
+    });
+
+    try {
+      this.mediaRecorder.start(1000);
+    } catch (error) {
+      const token = this.token;
+      this.token = null;
+      if (token) await window.aura.recording.cancel(token).catch(() => {});
+      throw error;
+    }
+    this.startedAt = performance.now();
+    this.paused = false;
+    this.startClock();
+    this.handlers.onStateChange?.({ recording: true, paused: false });
+  }
+
+  pause() {
+    if (!this.mediaRecorder || this.mediaRecorder.state !== 'recording') return;
+    this.mediaRecorder.pause();
+    this.accumulated += performance.now() - this.startedAt;
+    this.startedAt = 0;
+    this.paused = true;
+    this.handlers.onStateChange?.({ recording: true, paused: true });
+  }
+
+  resume() {
+    if (!this.mediaRecorder || this.mediaRecorder.state !== 'paused') return;
+    this.mediaRecorder.resume();
+    this.startedAt = performance.now();
+    this.paused = false;
+    this.handlers.onStateChange?.({ recording: true, paused: false });
+  }
+
+  togglePause() {
+    if (this.paused) this.resume();
+    else this.pause();
+  }
+
+  setWebcamPosition(position) {
+    if (!this.options) return;
+    this.options.webcamPosition = ['br', 'bl', 'tr', 'tl'].includes(position) ? position : 'br';
+  }
+
+  setWebcamSize(size) {
+    if (!this.options) return;
+    this.options.webcamSize = ['sm', 'md', 'lg'].includes(size) ? size : 'md';
+  }
+
+  setWebcamFrame(frame) {
+    if (!this.options) return;
+    this.options.webcamFrame = ['ring', 'glass', 'none'].includes(frame) ? frame : 'ring';
+  }
+
+  setWebcamShadow(enabled) {
+    if (!this.options) return;
+    this.options.webcamShadow = Boolean(enabled);
+  }
+
+  setWebcamCenter(x, y) {
+    if (!this.options) return;
+    this.options.webcamX = Math.min(1, Math.max(0, x));
+    this.options.webcamY = Math.min(1, Math.max(0, y));
+  }
+
+  getWebcamCenter() {
+    return {
+      x: Number(this.options?.webcamX ?? 0.82),
+      y: Number(this.options?.webcamY ?? 0.82),
+    };
+  }
+
+  hitTestWebcam(nx, ny) {
+    if (!this.canvas) return false;
+    const rect = webcamRect(this.canvas.width, this.canvas.height, this.webcamConfig(this.scene === 'custom'));
+    const px = nx * this.canvas.width;
+    const py = ny * this.canvas.height;
+    const pad = Math.max(8, rect.width * 0.06);
+    return px >= rect.x - pad && px <= rect.x + rect.width + pad
+      && py >= rect.y - pad && py <= rect.y + rect.height + pad;
+  }
+
+  webcamConfig(custom) {
+    return {
+      position: this.options?.webcamPosition || 'br',
+      scale: webcamScale(this.options?.webcamSize),
+      center: custom ? { x: Number(this.options?.webcamX ?? 0.82), y: Number(this.options?.webcamY ?? 0.82) } : null,
+      shadow: this.options?.webcamShadow !== false,
+      frame: this.options?.webcamFrame || 'ring',
+    };
+  }
+
+  setScene(scene) {
+    if (!['screen', 'screen-cam', 'split', 'custom', 'cam'].includes(scene)) return;
+    if (scene !== 'screen' && !this.webcamStream) return;
+    if (scene === this.scene) return;
+    if (!this.canvas || !this.canvasContext) {
+      this.scene = scene;
+      return;
+    }
+    if (!this.transitionCanvas) this.transitionCanvas = document.createElement('canvas');
+    this.transitionCanvas.width = this.canvas.width;
+    this.transitionCanvas.height = this.canvas.height;
+    const context = this.transitionCanvas.getContext('2d');
+    context.drawImage(this.canvas, 0, 0);
+    this.transitionAt = performance.now();
+    this.transitionActive = true;
+    this.scene = scene;
+  }
+
+  setTransition(style) {
+    this.transitionStyle = ['fade', 'black', 'slide'].includes(style) ? style : 'fade';
+    if (this.options) this.options.transition = this.transitionStyle;
+  }
+
+  stop() {
+    if (!this.mediaRecorder || this.mediaRecorder.state === 'inactive' || this.stopping) return;
+    this.stopping = true;
+    this.mediaRecorder.stop();
+  }
+
+  elapsedSeconds() {
+    let ms = this.accumulated;
+    if (!this.paused && this.startedAt) ms += performance.now() - this.startedAt;
+    return Math.max(0, ms / 1000);
+  }
+
+  startClock() {
+    this.tickTimer = setInterval(() => {
+      this.handlers.onTick?.({
+        elapsed: this.elapsedSeconds(),
+        bytes: this.bytes,
+        paused: this.paused,
+      });
+    }, 200);
+    this.noFrameTimer = setTimeout(() => {
+      if (this.bytes === 0 && this.active) {
+        this.handlers.onWarning?.('Nenhuma imagem capturada', 'Se você escolheu uma janela, tente capturar a tela inteira.');
+      }
+    }, 8000);
+    this.startMeter();
+  }
+
+  startMeter() {
+    if (!this.analyser || !this.frequencyData) {
+      this.handlers.onLevel?.(null);
+      return;
+    }
+    const levels = new Array(BAR_COUNT).fill(0);
+    const loop = () => {
+      if (!this.analyser) return;
+      this.analyser.getByteFrequencyData(this.frequencyData);
+      const bins = this.frequencyData.length;
+      for (let index = 0; index < BAR_COUNT; index += 1) {
+        const bin = Math.min(bins - 1, Math.floor((index / BAR_COUNT) ** 1.7 * bins * 0.72));
+        const value = this.paused ? 0 : this.frequencyData[bin] / 255;
+        levels[index] = levels[index] * 0.65 + value * 0.35;
+      }
+      this.handlers.onLevel?.(levels);
+      this.meterRaf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  stopClock() {
+    clearInterval(this.tickTimer);
+    this.tickTimer = null;
+    clearTimeout(this.noFrameTimer);
+    this.noFrameTimer = null;
+    cancelAnimationFrame(this.meterRaf);
+    this.meterRaf = null;
+  }
+
+  captureThumbnail() {
+    const video = this.options?.previewVideo;
+    let source = null;
+    let sourceWidth = 0;
+    let sourceHeight = 0;
+    if (this.canvas) {
+      source = this.canvas;
+      sourceWidth = this.canvas.width;
+      sourceHeight = this.canvas.height;
+    } else if (video && video.videoWidth && video.videoHeight) {
+      source = video;
+      sourceWidth = video.videoWidth;
+      sourceHeight = video.videoHeight;
+    }
+    if (!source || !sourceWidth || !sourceHeight) return null;
+    const width = 480;
+    const height = 270;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    const scale = Math.max(width / sourceWidth, height / sourceHeight);
+    const cropWidth = width / scale;
+    const cropHeight = height / scale;
+    context.drawImage(
+      source,
+      (sourceWidth - cropWidth) / 2,
+      (sourceHeight - cropHeight) / 2,
+      cropWidth,
+      cropHeight,
+      0,
+      0,
+      width,
+      height,
+    );
+    return canvas.toDataURL('image/jpeg', 0.72);
+  }
+
+  async finalize() {
+    if (this.failed) return;
+
+    if (this.bytes === 0) {
+      const emptyToken = this.token;
+      this.token = null;
+      if (emptyToken) await window.aura.recording.cancel(emptyToken).catch(() => {});
+      this.stopClock();
+      this.stopSources();
+      this.handlers.onStateChange?.({ recording: false, paused: false });
+      this.handlers.onLevel?.(null);
+      this.handlers.onError?.(new Error('Nenhuma imagem foi capturada. Se você escolheu uma janela, tente capturar a tela inteira e verifique se ela está visível.'));
+      this.dispose();
+      this.handlers.onStopped?.();
+      return;
+    }
+
+    const duration = Math.round(this.elapsedSeconds() * 10) / 10;
+    const thumb = this.captureThumbnail();
+    const { width, height } = this.videoSettings;
+    const mime = this.mime;
+
+    this.stopClock();
+    this.stopSources();
+    this.handlers.onStateChange?.({ recording: false, paused: false });
+    this.handlers.onLevel?.(null);
+
+    await this.writeQueue.catch(() => {});
+    const token = this.token;
+    this.token = null;
+
+    try {
+      if (!token) throw new Error('Nenhuma sessão de gravação ativa.');
+      const entry = await window.aura.recording.finish(token, {
+        duration,
+        thumb,
+        width,
+        height,
+        mime,
+        sourceName: this.options?.sourceName || '',
+        sourceKind: this.options?.sourceKind || 'screen',
+      });
+      this.handlers.onSaved?.(entry);
+    } catch (error) {
+      if (token) await window.aura.recording.cancel(token).catch(() => {});
+      this.handlers.onError?.(error);
+    } finally {
+      this.dispose();
+      this.handlers.onStopped?.();
+    }
+  }
+
+  async fail(error) {
+    if (this.failed) return;
+    this.failed = true;
+    this.stopping = true;
+    try {
+      if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+        this.mediaRecorder.stop();
+      }
+    } catch {
+      /* ignore */
+    }
+    const token = this.token;
+    this.token = null;
+    if (token) await window.aura.recording.cancel(token).catch(() => {});
+    this.stopClock();
+    this.stopSources();
+    this.handlers.onStateChange?.({ recording: false, paused: false });
+    this.handlers.onLevel?.(null);
+    this.handlers.onError?.(error);
+    this.dispose();
+    this.handlers.onStopped?.();
+  }
+
+  stopSources() {
+    for (const stream of [this.displayStream, this.micStream, this.monitorStream, this.webcamStream]) {
+      stream?.getTracks().forEach((track) => track.stop());
+    }
+    if (this.drawTimer) {
+      clearInterval(this.drawTimer);
+      this.drawTimer = null;
+    }
+    this.compositeStream?.getTracks().forEach((track) => track.stop());
+    this.compositeStream = null;
+    if (this.audioContext) {
+      this.audioContext.close().catch(() => {});
+      this.audioContext = null;
+    }
+    this.analyser = null;
+    this.frequencyData = null;
+    if (this.options?.compositeCanvas) this.options.compositeCanvas.hidden = true;
+    if (this.options?.previewVideo) {
+      this.options.previewVideo.srcObject = null;
+    }
+    if (this.options?.webcamPreviewVideo) {
+      this.options.webcamPreviewVideo.srcObject = null;
+      this.options.webcamPreviewVideo.hidden = true;
+    }
+  }
+
+  dispose() {
+    this.stopClock();
+    this.stopSources();
+    this.mediaRecorder = null;
+    this.stream = null;
+    this.displayStream = null;
+    this.micStream = null;
+    this.monitorStream = null;
+    this.webcamStream = null;
+    this.compositeStream = null;
+    this.canvas = null;
+    this.canvasContext = null;
+    this.drawTimer = null;
+    this.scene = 'screen';
+    this.transitionCanvas = null;
+    this.transitionActive = false;
+    this.paused = false;
+    this.stopping = false;
+    this.startedAt = 0;
+    this.accumulated = 0;
+    this.bytes = 0;
+    this.token = null;
+    this.writeQueue = Promise.resolve();
+  }
+}
+
+function webcamScale(size) {
+  if (size === 'sm') return 0.14;
+  if (size === 'lg') return 0.28;
+  return 0.2;
+}
+
+function drawCoverInto(context, source, x, y, width, height) {
+  const sourceWidth = source.videoWidth || width;
+  const sourceHeight = source.videoHeight || height;
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const cropWidth = width / scale;
+  const cropHeight = height / scale;
+  context.drawImage(
+    source,
+    (sourceWidth - cropWidth) / 2,
+    (sourceHeight - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    x,
+    y,
+    width,
+    height,
+  );
+}
+
+function webcamRect(width, height, config = {}) {
+  const bubbleWidth = Math.round(width * (config.scale || 0.2));
+  const bubbleHeight = Math.round(bubbleWidth * 0.75);
+  const margin = Math.round(width * 0.022);
+  if (config.center) {
+    const x = Math.min(Math.max(config.center.x * width - bubbleWidth / 2, 0), width - bubbleWidth);
+    const y = Math.min(Math.max(config.center.y * height - bubbleHeight / 2, 0), height - bubbleHeight);
+    return { x, y, width: bubbleWidth, height: bubbleHeight };
+  }
+  const position = config.position || 'br';
+  let x = width - bubbleWidth - margin;
+  let y = height - bubbleHeight - margin;
+  if (position === 'bl') x = margin;
+  else if (position === 'tr') y = margin;
+  else if (position === 'tl') {
+    x = margin;
+    y = margin;
+  }
+  return { x, y, width: bubbleWidth, height: bubbleHeight };
+}
+
+function drawWebcamBubble(context, cam, width, height, config = {}) {
+  const rect = webcamRect(width, height, config);
+  const { x, y, width: bubbleWidth, height: bubbleHeight } = rect;
+  const radius = Math.round(bubbleWidth * 0.09);
+
+  // Soft shadow + dark base so light content stays readable.
+  context.save();
+  if (config.shadow !== false) {
+    context.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    context.shadowBlur = Math.round(width * 0.012);
+    context.shadowOffsetY = Math.round(width * 0.004);
+  }
+  context.fillStyle = '#000';
+  context.beginPath();
+  context.roundRect(x, y, bubbleWidth, bubbleHeight, radius);
+  context.fill();
+  context.restore();
+
+  // Webcam frame, cover-cropped into the rounded bubble.
+  context.save();
+  context.beginPath();
+  context.roundRect(x, y, bubbleWidth, bubbleHeight, radius);
+  context.clip();
+  drawCoverInto(context, cam, x, y, bubbleWidth, bubbleHeight);
+  context.restore();
+
+  const lineWidth = Math.max(2, Math.round(width * 0.0022));
+
+  if (config.frame === 'glass') {
+    const gradient = context.createLinearGradient(x, y, x + bubbleWidth, y + bubbleHeight);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+    gradient.addColorStop(0.45, 'rgba(255, 255, 255, 0.22)');
+    gradient.addColorStop(1, 'rgba(139, 92, 246, 0.85)');
+    context.save();
+    context.strokeStyle = gradient;
+    context.lineWidth = lineWidth;
+    context.beginPath();
+    context.roundRect(x + lineWidth / 2, y + lineWidth / 2, bubbleWidth - lineWidth, bubbleHeight - lineWidth, radius);
+    context.stroke();
+    context.restore();
+
+    const inner = Math.max(1, Math.round(lineWidth * 0.4));
+    context.save();
+    context.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    context.lineWidth = inner;
+    context.beginPath();
+    context.roundRect(
+      x + lineWidth + inner,
+      y + lineWidth + inner,
+      bubbleWidth - (lineWidth + inner) * 2,
+      bubbleHeight - (lineWidth + inner) * 2,
+      Math.max(4, radius - lineWidth),
+    );
+    context.stroke();
+    context.restore();
+  } else if (config.frame !== 'none') {
+    context.save();
+    context.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    context.lineWidth = lineWidth;
+    context.beginPath();
+    context.roundRect(x + lineWidth / 2, y + lineWidth / 2, bubbleWidth - lineWidth, bubbleHeight - lineWidth, radius);
+    context.stroke();
+    context.restore();
+  }
+}

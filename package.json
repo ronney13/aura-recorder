@@ -1,0 +1,39 @@
+{
+  "name": "aura-recorder",
+  "productName": "Aura Recorder",
+  "version": "1.0.0",
+  "description": "Gravador de tela elegante com liquid glass para Windows 11 e Linux.",
+  "main": "electron/main.js",
+  "author": {
+    "name": "ronney13",
+    "email": "ronney13@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/ronney13/aura-recorder",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ronney13/aura-recorder.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ronney13/aura-recorder/issues"
+  },
+  "desktopName": "aura-recorder.desktop",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "icons": "node scripts/generate-icons.mjs",
+    "dist:win": "npm run icons && electron-builder --win nsis msi",
+    "dist:win:exe": "npm run icons && electron-builder --win nsis",
+    "dist:win:msi": "npm run icons && electron-builder --win msi",
+    "dist:linux": "npm run icons && electron-builder --linux AppImage deb rpm pacman",
+    "dist:flatpak": "npm run icons && electron-builder --linux flatpak",
+    "dist:dir": "npm run icons && electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.3.0"
+  }
+}

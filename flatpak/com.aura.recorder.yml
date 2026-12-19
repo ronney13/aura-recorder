@@ -1,0 +1,45 @@
+app-id: com.aura.recorder
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: "24.08"
+command: aura-recorder
+separate-locales: false
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio
+  - --filesystem=xdg-videos:create
+  - --filesystem=xdg-desktop:create
+  - --filesystem=xdg-documents:create
+  - --filesystem=xdg-run/pipewire-0
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.Notifications
+  - --env=ELECTRON_OZONE_PLATFORM_HINT=auto
+
+modules:
+  - name: aura-recorder
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/aura-recorder
+      - cp -a . /app/aura-recorder
+      - install -Dm755 aura-recorder.sh /app/bin/aura-recorder
+      - install -Dm644 com.aura.recorder.desktop /app/share/applications/com.aura.recorder.desktop
+      - install -Dm644 com.aura.recorder.metainfo.xml /app/share/metainfo/com.aura.recorder.metainfo.xml
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/com.aura.recorder.png
+    sources:
+      - type: dir
+        path: ../dist/linux-unpacked
+      - type: file
+        path: aura-recorder.sh
+      - type: file
+        path: com.aura.recorder.desktop
+      - type: file
+        path: com.aura.recorder.metainfo.xml
+      - type: file
+        path: ../build/icon.png
+        dest-filename: icon.png
