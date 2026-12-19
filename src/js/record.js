@@ -16,6 +16,10 @@ let regionMode = false;
 let regionDragStart = null;
 let draggingWebcam = false;
 
+function isWayland() {
+  return state.info?.platform === 'linux' && state.info?.sessionType === 'wayland';
+}
+
 export function initRecordView() {
   els = {
     quality: $('#qualitySelect'),
@@ -102,8 +106,8 @@ export function initRecordView() {
     renderSources();
   });
 
-  $('#refreshSources').addEventListener('click', () => refreshSources());
-  $('#retrySources').addEventListener('click', () => refreshSources());
+  $('#refreshSources').addEventListener('click', () => refreshSources({ force: true }));
+  $('#retrySources').addEventListener('click', () => refreshSources({ force: true }));
 
   els.sourceGrid.addEventListener('click', (event) => {
     const card = event.target.closest('.source-card');
@@ -242,8 +246,14 @@ export function syncRecordControls() {
     : 'Música, jogos e chamadas';
 }
 
-export async function refreshSources() {
+export async function refreshSources({ force = false } = {}) {
   const grid = $('#sourceGrid');
+  if (isWayland() && !force) {
+    // Do not trigger the Wayland portal just to list sources.
+    state.sources = [];
+    renderSources();
+    return;
+  }
   grid.classList.add('is-loading');
   try {
     state.sources = await window.aura.listSources();
@@ -270,8 +280,8 @@ function renderSources() {
     els.sourceGrid.hidden = true;
     els.sourceEmpty.hidden = false;
     if (state.info?.platform === 'linux' && state.info?.sessionType === 'wayland') {
-      els.sourceEmptyTitle.textContent = 'Wayland pede permissão';
-      els.sourceEmptyText.textContent = 'No Wayland a captura passa pelo portal do sistema. Tente atualizar as fontes para abrir o seletor do sistema.';
+      els.sourceEmptyTitle.textContent = 'Wayland: seletor do sistema';
+      els.sourceEmptyText.textContent = 'No Wayland quem escolhe a fonte é o sistema (portal PipeWire). Toque em gravar para abrir o seletor, ou em "Tentar novamente".';
     } else {
       els.sourceEmptyTitle.textContent = 'Nenhuma fonte visível';
       els.sourceEmptyText.textContent = 'Não encontramos telas ou janelas para capturar.';
@@ -374,7 +384,7 @@ async function handleRecord() {
   }
 
   const source = state.sources.find((item) => item.id === state.selectedSourceId);
-  if (!source) {
+  if (!source && !isWayland()) {
     if (!state.sources.length) {
       toast('Carregando fontes…', 'Aguarde um instante e toque em gravar novamente.', 'info');
       refreshSources();
@@ -383,15 +393,16 @@ async function handleRecord() {
     }
     return;
   }
+  const captureSource = source || { id: null, name: 'Seletor do sistema', kind: 'screen' };
 
   busy = true;
   setBusy(true);
-  showLiveStage(source);
+  showLiveStage(captureSource);
   try {
     await recorder.prepare({
-      sourceId: source.id,
-      sourceName: source.name,
-      sourceKind: source.kind,
+      sourceId: captureSource.id,
+      sourceName: captureSource.name,
+      sourceKind: captureSource.kind,
       quality: state.settings.quality,
       micEnabled: Boolean(state.settings.micEnabled),
       micDeviceId: state.settings.micDeviceId,
@@ -412,7 +423,7 @@ async function handleRecord() {
     });
     refreshDevices();
     setSceneChips(recorder.scene);
-    els.liveSourceName.textContent = source.name;
+    els.liveSourceName.textContent = captureSource.name;
     countdownActive = true;
     await runCountdown(state.settings.countdown);
     countdownActive = false;

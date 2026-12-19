@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ronney13/aura-recorder/releases"><img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-dispon%C3%ADvel-8b5cf6?style=flat-square&logo=windows11&logoColor=white" /></a>
-  <img alt="Linux em breve" src="https://img.shields.io/badge/Linux-em%20breve-22d3ee?style=flat-square&logo=linux&logoColor=white" />
+  <img alt="Linux beta" src="https://img.shields.io/badge/Linux-.deb%20beta-22d3ee?style=flat-square&logo=linux&logoColor=white" />
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-f472b6?style=flat-square" />
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-2b2e3a?style=flat-square&logo=electron&logoColor=9feaf9" />
 </p>
@@ -64,16 +64,19 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 | Plataforma | Status | Formato |
 | --- | --- | --- |
 | **Windows 11** (x64) | ✅ Disponível | Instalador `.exe` (NSIS) e `.msi` |
-| **Ubuntu / Debian** e derivadas | 🚧 Em breve | `.deb`, AppImage e Flatpak |
+| **Ubuntu / Debian** e derivadas | ✅ Disponível (beta) | `.deb` e AppImage (Flatpak em breve) |
 | **Fedora / RHEL** | 🚧 Em breve | `.rpm` |
 | **Arch Linux** | 🚧 Em breve | pacote `pacman` (e AUR) |
 
-> No Linux/Wayland a captura passa pelo portal do sistema (PipeWire). Em X11 tudo funciona de forma direta. Atalhos globais podem não funcionar no Wayland.
+> **Wayland**: a fonte de captura é escolhida pelo agregador do sistema (portal PipeWire) - o Aura abre o seletor do próprio desktop na hora de gravar. Em X11, o Aura usa o seletor interno dele. Atalhos globais podem não funcionar no Wayland, dependendo do desktop.
+>
+> No Linux, o áudio do sistema é capturado pela fonte de monitor do PipeWire/PulseAudio.
 
 ## Download
 
 - **Windows**: pegue o instalador mais recente na página de [Releases](https://github.com/ronney13/aura-recorder/releases) (`Aura-Recorder-1.0.0-x64-Setup.exe` ou o `.msi`).
-- **Linux**: em breve. Quando as builds saírem, elas também ficarão nas Releases.
+- **Ubuntu / Debian e derivadas**: `aura-recorder_1.0.0_amd64.deb` (instale com `sudo apt install ./aura-recorder_1.0.0_amd64.deb`) ou o AppImage universal `Aura Recorder-1.0.0.AppImage`.
+- **Fedora / Arch**: em breve.
 
 > Os instaladores ainda não são assinados digitalmente - o SmartScreen do Windows pode pedir confirmação na primeira execução.
 

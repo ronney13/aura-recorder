@@ -21,10 +21,12 @@ app.setName('Aura Recorder');
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 const isMac = process.platform === 'darwin';
+const isWayland = isLinux && process.env.XDG_SESSION_TYPE === 'wayland';
 
 if (isLinux) {
   // PipeWire screen capture (Wayland) + portal friendly defaults.
   app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 }
 
 const APP_ROOT = path.join(__dirname, '..');
@@ -606,34 +608,38 @@ function createWindow() {
 function setupSession() {
   const ses = session.defaultSession;
 
-  ses.setDisplayMediaRequestHandler((request, callback) => {
-    if (!selectedSourceId) {
-      callback({});
-      return;
-    }
-    const respond = (source) => {
-      if (!source) {
+  // On Wayland the xdg-desktop-portal owns source selection (PipeWire), so we
+  // must not intercept getDisplayMedia with our own picker.
+  if (!isWayland) {
+    ses.setDisplayMediaRequestHandler((request, callback) => {
+      if (!selectedSourceId) {
         callback({});
         return;
       }
-      const response = { video: source };
-      if (request.audioRequested && wantsSystemAudio && (isWindows || isMac)) {
-        response.audio = 'loopback';
+      const respond = (source) => {
+        if (!source) {
+          callback({});
+          return;
+        }
+        const response = { video: source };
+        if (request.audioRequested && wantsSystemAudio && (isWindows || isMac)) {
+          response.audio = 'loopback';
+        }
+        callback(response);
+      };
+      // Reuse the sources enumerated for the picker when they are fresh; this
+      // saves a full (and slow) desktopCapturer pass when recording starts.
+      const cached = sourceCache.items.find((item) => item.id === selectedSourceId);
+      if (cached && Date.now() - sourceCache.at < 60000) {
+        respond(cached);
+        return;
       }
-      callback(response);
-    };
-    // Reuse the sources enumerated for the picker when they are fresh; this
-    // saves a full (and slow) desktopCapturer pass when recording starts.
-    const cached = sourceCache.items.find((item) => item.id === selectedSourceId);
-    if (cached && Date.now() - sourceCache.at < 60000) {
-      respond(cached);
-      return;
-    }
-    desktopCapturer
-      .getSources({ types: ['screen', 'window'] })
-      .then((sources) => respond(sources.find((item) => item.id === selectedSourceId)))
-      .catch(() => callback({}));
-  }, { useSystemPicker: false });
+      desktopCapturer
+        .getSources({ types: ['screen', 'window'] })
+        .then((sources) => respond(sources.find((item) => item.id === selectedSourceId)))
+        .catch(() => callback({}));
+    }, { useSystemPicker: false });
+  }
 
   ses.setPermissionRequestHandler((_webContents, permission, callback) => {
     if (['media', 'display-capture', 'audioCapture', 'videoCapture'].includes(permission)) {
