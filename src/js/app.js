@@ -44,6 +44,10 @@ async function boot() {
   const windowState = await window.aura.window.getState();
   setMaximized(windowState.maximized);
 
+  document.addEventListener('visibilitychange', () => {
+    document.querySelector('.aurora')?.classList.toggle('is-paused', document.hidden);
+  });
+
   document.addEventListener('aura:navigate', (event) => setView(event.detail));
   document.addEventListener('aura:settings', () => {
     renderSettings();

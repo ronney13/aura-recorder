@@ -136,6 +136,10 @@ export function initConfirm() {
 export function confirmAction({ title, message, confirmLabel = 'Confirmar' }) {
   const modal = $('#confirmModal');
   if (!modal) return Promise.resolve(window.confirm(title));
+  if (confirmResolve) {
+    confirmResolve(false);
+    confirmResolve = null;
+  }
   $('#confirmTitle').textContent = title;
   $('#confirmMessage').textContent = message;
   $('#confirmOk').textContent = confirmLabel;

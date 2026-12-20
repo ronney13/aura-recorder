@@ -110,17 +110,13 @@ export function initRecordView() {
   $('#retrySources').addEventListener('click', () => refreshSources({ force: true }));
 
   els.sourceGrid.addEventListener('click', (event) => {
-    const card = event.target.closest('.source-card');
-    if (!card) return;
-    state.selectedSourceId = card.dataset.id;
-    renderSources();
+    selectSourceCard(event.target.closest('.source-card'));
   });
 
   els.sourceGrid.addEventListener('dblclick', (event) => {
     const card = event.target.closest('.source-card');
     if (!card) return;
-    state.selectedSourceId = card.dataset.id;
-    renderSources();
+    selectSourceCard(card);
     handleRecord();
   });
 
@@ -232,7 +228,7 @@ export function syncRecordControls() {
   els.micToggle.checked = Boolean(state.settings.micEnabled);
   els.systemToggle.checked = Boolean(state.settings.systemAudioEnabled);
   els.micDeviceWrap.classList.toggle('is-hidden', !state.settings.micEnabled);
-  if (state.settings.micDeviceId) els.micDevice.value = state.settings.micDeviceId;
+  els.micDevice.value = state.settings.micDeviceId || '';
   els.webcamToggle.checked = Boolean(state.settings.webcamEnabled);
   if (els.webcamPosition) els.webcamPosition.value = state.settings.webcamPosition || 'br';
   if (els.webcamSize) els.webcamSize.value = state.settings.webcamSize || 'md';
@@ -263,6 +259,14 @@ export async function refreshSources({ force = false } = {}) {
   }
   grid.classList.remove('is-loading');
   renderSources();
+}
+
+function selectSourceCard(card) {
+  if (!card) return;
+  state.selectedSourceId = card.dataset.id;
+  $$('.source-card', els.sourceGrid).forEach((item) => {
+    item.classList.toggle('is-selected', item === card);
+  });
 }
 
 function renderSources() {
@@ -301,7 +305,7 @@ function renderSources() {
             data-id="${escapeHtml(source.id)}" title="${escapeHtml(source.name)}">
       <span class="source-thumb-wrap">
         ${source.thumbnail
-          ? `<img class="source-thumb" src="${source.thumbnail}" alt="">`
+          ? `<img class="source-thumb" src="${source.thumbnail}" alt="" loading="lazy" decoding="async">`
           : `<span class="source-thumb-fallback">${icon(source.kind === 'screen' ? 'screen' : 'window')}</span>`}
         <span class="source-check">${icon('check')}</span>
       </span>

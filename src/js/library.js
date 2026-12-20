@@ -27,7 +27,9 @@ export function initLibraryView() {
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('#playerModal').hidden) closePlayer();
+    if (event.key !== 'Escape') return;
+    if (!$('#confirmModal').hidden) return;
+    if (!$('#playerModal').hidden) closePlayer();
   });
 
   window.aura.onConvertProgress(({ id, percent }) => {
@@ -84,7 +86,7 @@ function cardTemplate(entry) {
     <article class="media-card" data-id="${entry.id}">
       <button class="media-thumb" data-action="play" title="Reproduzir">
         ${entry.thumb
-          ? `<img src="${entry.thumb}" alt="">`
+          ? `<img src="${entry.thumb}" alt="" loading="lazy" decoding="async">`
           : `<span class="source-thumb-fallback">${icon('film')}</span>`}
         <span class="media-duration">${formatDuration(entry.duration)}</span>
         <span class="play-fab">${icon('play')}</span>
