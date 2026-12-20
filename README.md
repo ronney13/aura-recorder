@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ronney13/aura-recorder/releases"><img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-dispon%C3%ADvel-8b5cf6?style=flat-square&logo=windows11&logoColor=white" /></a>
-  <img alt="Linux beta" src="https://img.shields.io/badge/Linux-beta-22d3ee?style=flat-square&logo=linux&logoColor=white" />
+  <img alt="Linux estável" src="https://img.shields.io/badge/Linux-est%C3%A1vel-22d3ee?style=flat-square&logo=linux&logoColor=white" />
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-f472b6?style=flat-square" />
   <img alt="Electron" src="https://img.shields.io/badge/Electron-45-2b2e3a?style=flat-square&logo=electron&logoColor=9feaf9" />
 </p>
@@ -63,11 +63,11 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 
 | Plataforma | Status | Formato |
 | --- | --- | --- |
-| **Windows 11** (x64) | ✅ Disponível | Instalador `.exe` (NSIS) e `.msi` |
-| **Ubuntu / Debian** e derivadas | ✅ Disponível (beta) | `.deb` e AppImage |
-| **Fedora / RHEL / openSUSE** | ✅ Disponível (beta) | `.rpm` |
-| **Arch Linux** | ✅ Disponível (beta) | pacote `pacman` |
-| **Flatpak** (universal) | ✅ Disponível (beta) | `.flatpak` |
+| **Windows 11** (x64) | ✅ Estável | Instalador `.exe` (NSIS) e `.msi` |
+| **Ubuntu / Debian** e derivadas | ✅ Estável | `.deb` e AppImage |
+| **Fedora / RHEL / openSUSE** | ✅ Estável | `.rpm` |
+| **Arch Linux** | ✅ Estável | pacote `pacman` |
+| **Flatpak** (universal) | ✅ Estável | `.flatpak` |
 
 > **Wayland**: a fonte de captura é escolhida pelo agregador do sistema (portal PipeWire) - o Aura abre o seletor do próprio desktop na hora de gravar. Em X11, o Aura usa o seletor interno dele. Atalhos globais podem não funcionar no Wayland, dependendo do desktop.
 >
