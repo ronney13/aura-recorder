@@ -7,6 +7,7 @@
   <title>Aura Recorder</title>
   <link rel="stylesheet" href="styles/base.css">
   <link rel="stylesheet" href="styles/app.css">
+  <link rel="stylesheet" href="styles/light.css">
 </head>
 <body>
   <div class="aurora" aria-hidden="true">
@@ -439,8 +440,20 @@
                 <span class="setting-icon"><svg class="icon"><use href="#i-clock"></use></svg></span>
                 <div>
                   <h2>Captura</h2>
-                  <p>Ritmo da contagem regressiva.</p>
+                  <p>Ritmo da contagem e aparência.</p>
                 </div>
+              </div>
+              <div class="field" id="themeWrap">
+                <label for="themeSelect">Tema da interface</label>
+                <div class="select-wrap">
+                  <select id="themeSelect">
+                    <option value="system">Seguir o sistema (GTK)</option>
+                    <option value="dark">Escuro (Aura)</option>
+                    <option value="light">Claro (Aura)</option>
+                  </select>
+                  <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
+                </div>
+                <p class="hint" id="gtkThemeHint"></p>
               </div>
               <div class="field">
                 <label for="countdownSelect">Contagem antes de gravar</label>

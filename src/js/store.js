@@ -25,6 +25,7 @@ export const DEFAULTS = {
   webcamX: 0.82,
   webcamY: 0.82,
   transition: 'fade',
+  theme: 'system',
   ffmpegPath: '',
   openFolderAfterSave: false,
 };
@@ -39,6 +40,7 @@ export const state = {
   webcamDevices: [],
   library: [],
   view: 'record',
+  systemDark: true,
   recording: false,
   paused: false,
 };

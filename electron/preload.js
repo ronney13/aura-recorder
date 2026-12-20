@@ -47,4 +47,5 @@ contextBridge.exposeInMainWorld('aura', {
 
   onShortcut: (callback) => subscribe('shortcut', callback),
   onConvertProgress: (callback) => subscribe('convert:progress', callback),
+  onThemeChanged: (callback) => subscribe('theme:changed', callback),
 });

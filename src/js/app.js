@@ -22,7 +22,9 @@ async function boot() {
   initWindowControls();
 
   state.info = await window.aura.info();
+  state.systemDark = state.info?.systemDark !== false;
   await loadSettings();
+  applyTheme();
 
   initRecordView();
   initLibraryView();
@@ -40,6 +42,11 @@ async function boot() {
     }
   });
 
+  window.aura.onThemeChanged(({ dark }) => {
+    state.systemDark = dark;
+    applyTheme();
+  });
+
   window.aura.window.onState(({ maximized }) => setMaximized(maximized));
   const windowState = await window.aura.window.getState();
   setMaximized(windowState.maximized);
@@ -52,7 +59,17 @@ async function boot() {
   document.addEventListener('aura:settings', () => {
     renderSettings();
     syncRecordControls();
+    applyTheme();
   });
+}
+
+function applyTheme() {
+  const setting = state.settings.theme || 'system';
+  const followsSystem = setting === 'system' && state.info?.platform === 'linux';
+  const theme = followsSystem
+    ? (state.systemDark ? 'dark' : 'light')
+    : (setting === 'light' ? 'light' : 'dark');
+  document.documentElement.dataset.theme = theme;
 }
 
 function initRouter() {

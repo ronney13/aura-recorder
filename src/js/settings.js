@@ -41,6 +41,9 @@ export function initSettingsView() {
   $('#countdownSelect').addEventListener('change', (event) => {
     updateSettings({ countdown: Number(event.target.value) });
   });
+  $('#themeSelect').addEventListener('change', (event) => {
+    updateSettings({ theme: event.target.value });
+  });
 
   $('#openLogBtn').addEventListener('click', async () => {
     const result = await window.aura.openLog();
@@ -61,6 +64,13 @@ export function renderSettings() {
   $('#keepOriginal').checked = Boolean(settings.keepOriginal);
   $('#ffmpegPath').value = settings.ffmpegPath || '';
   $('#countdownSelect').value = String(settings.countdown);
+
+  const isLinux = state.info.platform === 'linux';
+  $('#themeWrap').classList.toggle('is-hidden', !isLinux);
+  $('#themeSelect').value = settings.theme || 'system';
+  $('#gtkThemeHint').textContent = state.info.gtkTheme
+    ? `Tema GTK detectado: ${state.info.gtkTheme}`
+    : 'Segue o tema claro/escuro do sistema.';
 
   $('#aboutVersion').textContent = state.info.version;
   $('#aboutPlatform').textContent = platformLabel(state.info);

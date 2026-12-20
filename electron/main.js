@@ -7,7 +7,7 @@
 
 const {
   app, BrowserWindow, Menu, dialog, desktopCapturer, globalShortcut,
-  ipcMain, powerSaveBlocker, session, shell,
+  ipcMain, nativeTheme, powerSaveBlocker, session, shell,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -55,6 +55,7 @@ const SETTINGS_DEFAULTS = {
   webcamX: 0.82,
   webcamY: 0.82,
   transition: 'fade',
+  theme: 'system',
   ffmpegPath: '',
   openFolderAfterSave: false,
 };
@@ -153,6 +154,7 @@ function setSettings(patch) {
   next.webcamX = Math.min(1, Math.max(0, Number(next.webcamX) || 0.82));
   next.webcamY = Math.min(1, Math.max(0, Number(next.webcamY) || 0.82));
   next.transition = ['fade', 'black', 'slide'].includes(next.transition) ? next.transition : 'fade';
+  next.theme = ['system', 'light', 'dark'].includes(next.theme) ? next.theme : 'system';
   next.ffmpegPath = typeof next.ffmpegPath === 'string' ? next.ffmpegPath : '';
   writeJson(userFile('settings.json'), next);
   ffmpegCache = undefined;
@@ -421,6 +423,17 @@ function sendToRenderer(channel, payload) {
 
 function pad(value) {
   return String(value).padStart(2, '0');
+}
+
+function gtkThemeName() {
+  if (!isLinux) return '';
+  for (const schema of ['org.gnome.desktop.interface', 'org.cinnamon.desktop.interface']) {
+    const result = spawnSync('gsettings', ['get', schema, 'gtk-theme'], { encoding: 'utf8', windowsHide: true });
+    if (result.status === 0 && result.stdout.trim()) {
+      return result.stdout.trim().replace(/^'|'$/g, '');
+    }
+  }
+  return process.env.GTK_THEME || '';
 }
 
 function formatStamp(date) {
@@ -779,6 +792,8 @@ function registerIpc() {
       arch: process.arch,
       systemVersion: process.getSystemVersion(),
       sessionType: process.env.XDG_SESSION_TYPE || (isWindows ? 'windows' : ''),
+      systemDark: nativeTheme.shouldUseDarkColors,
+      gtkTheme: gtkThemeName(),
       packaged: app.isPackaged,
       ffmpeg: {
         available: Boolean(ffmpeg),
@@ -1021,6 +1036,10 @@ if (!gotLock) {
     setupSession();
     createWindow();
     registerShortcuts();
+
+    nativeTheme.on('updated', () => {
+      sendToRenderer('theme:changed', { dark: nativeTheme.shouldUseDarkColors });
+    });
 
     try {
       await cleanupStaleParts(resolveSaveDir());
