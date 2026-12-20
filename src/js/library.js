@@ -182,9 +182,10 @@ export async function convertEntry(entry, { auto = false } = {}) {
 }
 
 async function deleteEntry(entry) {
+  const isConverting = convertingIds.has(entry.id);
   const confirmed = await confirmAction({
     title: 'Excluir gravação?',
-    message: `“${entry.name}” será removida do disco. Essa ação não pode ser desfeita.`,
+    message: `“${entry.name}” será removida do disco.${isConverting ? ' A conversão em andamento será cancelada.' : ''} Essa ação não pode ser desfeita.`,
     confirmLabel: 'Excluir',
   });
   if (!confirmed) return;

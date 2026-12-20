@@ -71,7 +71,23 @@ let ffmpegCache = undefined;
 let sourceCache = { at: 0, items: [] };
 const activeRecordings = new Map();
 const converting = new Set();
+const conversionJobs = new Map();
 const ffmpegChildren = new Set();
+
+// A conversion that stops reporting progress is killed instead of blocking
+// the library (and file deletion) forever.
+setInterval(() => {
+  for (const job of conversionJobs.values()) {
+    if (job.child && Date.now() - job.lastProgress > 120000) {
+      job.stalled = true;
+      try {
+        job.child.kill();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}, 15000).unref?.();
 
 /* ------------------------------------------------------------------ */
 /* Persistence                                                         */
@@ -252,6 +268,8 @@ function convertRecording(entryId) {
   }
 
   converting.add(entryId);
+  const job = { entryId, child: null, cancelled: false, stalled: false, lastProgress: Date.now() };
+  conversionJobs.set(entryId, job);
   const outPath = entry.path.replace(/\.[^.\\/]+$/, '') + '.mp4';
   const duration = Number(entry.duration) || 0;
 
@@ -264,9 +282,14 @@ function convertRecording(entryId) {
       if (settled) return;
       settled = true;
       converting.delete(entryId);
+      conversionJobs.delete(entryId);
 
       if (err) {
         await fsp.rm(outPath, { force: true }).catch(() => {});
+        if (job.cancelled) {
+          resolve(null);
+          return;
+        }
         reject(err);
         return;
       }
@@ -303,7 +326,7 @@ function convertRecording(entryId) {
         return;
       }
       const candidate = candidates[index++];
-      runFfmpeg(candidate.command, entry.path, outPath, duration, entryId, (err, recoverable) => {
+      runFfmpeg(candidate.command, entry.path, outPath, duration, entryId, job, (err, recoverable) => {
         if (!err) return finish();
         if (!recoverable) return finish(err);
         tryNext();
@@ -314,7 +337,7 @@ function convertRecording(entryId) {
   });
 }
 
-function runFfmpeg(command, input, output, duration, entryId, done) {
+function runFfmpeg(command, input, output, duration, entryId, job, done) {
   let child;
   try {
     child = spawn(command, [
@@ -332,6 +355,7 @@ function runFfmpeg(command, input, output, duration, entryId, done) {
     return;
   }
 
+  job.child = child;
   ffmpegChildren.add(child);
   let stderr = '';
   let stdout = '';
@@ -348,6 +372,8 @@ function runFfmpeg(command, input, output, duration, entryId, done) {
     stdout = lines.pop() || '';
     for (const line of lines) {
       const [key, value] = line.trim().split('=');
+      if (!key) continue;
+      job.lastProgress = Date.now();
       if (key === 'out_time_ms' && duration > 0) {
         const seconds = Number(value) / 1_000_000;
         const percent = Math.max(0, Math.min(99, (seconds / duration) * 100));
@@ -363,13 +389,19 @@ function runFfmpeg(command, input, output, duration, entryId, done) {
 
   child.on('error', (err) => {
     ffmpegChildren.delete(child);
+    job.child = null;
     settle(err, true);
   });
 
   child.on('close', (code) => {
     ffmpegChildren.delete(child);
+    job.child = null;
     if (code === 0) {
       settle();
+    } else if (job.cancelled) {
+      settle(new Error('Conversão cancelada.'), false);
+    } else if (job.stalled) {
+      settle(new Error('A conversão ficou sem resposta e foi encerrada.'), false);
     } else {
       const tail = stderr.trim().split('\n').slice(-4).join('\n');
       settle(new Error(`A conversão falhou (código ${code}).\n${tail}`), false);
@@ -426,6 +458,44 @@ async function discardActiveRecordings() {
     activeRecordings.delete(token);
   }
   setRecordingActive(false);
+}
+
+async function cancelConversion(entryId) {
+  const job = conversionJobs.get(entryId);
+  if (!job) return;
+  job.cancelled = true;
+  converting.delete(entryId);
+  conversionJobs.delete(entryId);
+  await new Promise((resolve) => {
+    if (!job.child || job.child.exitCode !== null) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, 3000);
+    job.child.once('close', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    try {
+      job.child.kill();
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
+async function deleteRecording(entryId) {
+  await cancelConversion(entryId);
+  const library = readLibrary();
+  const entry = library.entries.find((item) => item.id === entryId);
+  if (!entry) return false;
+  for (const target of [entry.path, entry.originalPath].filter(Boolean)) {
+    await fsp.rm(target, { force: true }).catch(() => {});
+  }
+  library.entries = library.entries.filter((item) => item.id !== entryId);
+  writeLibrary(library);
+  return true;
 }
 
 async function cleanupStaleParts(directory) {
@@ -551,6 +621,46 @@ function createWindow() {
           }
         } catch (error) {
           console.error('[smoke] conversion check failed', error);
+        }
+
+        try {
+          const ffmpeg = findFfmpeg();
+          if (ffmpeg) {
+            // Regression: deleting while a conversion runs must cancel it and
+            // remove both files instead of throwing.
+            const slowWebm = path.join(smokeSaveDir, 'smoke-slow.webm');
+            const generated = spawnSync(ffmpeg.command, [
+              '-hide_banner', '-y',
+              '-f', 'lavfi', '-i', 'testsrc=duration=12:size=1280x720:rate=30',
+              '-c:v', 'libvpx', '-b:v', '6M', slowWebm,
+            ], { windowsHide: true });
+            if (generated.status === 0) {
+              const stat = await fsp.stat(slowWebm);
+              const library = readLibrary();
+              const id = crypto.randomUUID();
+              library.entries.push({
+                id, name: path.basename(slowWebm), path: slowWebm, thumb: null,
+                duration: 12, size: stat.size, width: 1280, height: 720,
+                mime: 'video/webm', sourceName: 'smoke', sourceKind: 'screen', createdAt: Date.now(),
+              });
+              writeLibrary(library);
+              const conversion = convertRecording(id).then((value) => value).catch((error) => ({ error }));
+              await new Promise((resolve) => setTimeout(resolve, 600));
+              const deleted = await deleteRecording(id);
+              const outcome = await conversion;
+              console.log('[smoke] delete-while-converting', JSON.stringify({
+                deleted,
+                outcome: outcome === null ? 'cancelled' : outcome?.error ? 'error' : 'converted',
+                stillInLibrary: readLibrary().entries.some((entry) => entry.id === id),
+                sourceExists: fs.existsSync(slowWebm),
+              }));
+              const leftover = readLibrary();
+              leftover.entries = [];
+              writeLibrary(leftover);
+            }
+          }
+        } catch (error) {
+          console.error('[smoke] delete-while-converting check failed', error);
         }
 
         await fsp.rm(smokeSaveDir, { recursive: true, force: true }).catch(() => {});
@@ -758,19 +868,7 @@ function registerIpc() {
     return { ok: !error, error };
   });
 
-  ipcMain.handle('library:delete', async (_event, id) => {
-    if (converting.has(id)) throw new Error('Aguarde a conversão terminar antes de excluir.');
-    const library = readLibrary();
-    const entry = library.entries.find((item) => item.id === id);
-    if (!entry) return false;
-    const targets = [entry.path, entry.originalPath].filter(Boolean);
-    for (const target of targets) {
-      await fsp.rm(target, { force: true }).catch(() => {});
-    }
-    library.entries = library.entries.filter((item) => item.id !== id);
-    writeLibrary(library);
-    return true;
-  });
+  ipcMain.handle('library:delete', (_event, id) => deleteRecording(id));
 
   ipcMain.handle('library:convert', (_event, id) => convertRecording(id));
 
