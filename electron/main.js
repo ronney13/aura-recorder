@@ -55,7 +55,7 @@ const SETTINGS_DEFAULTS = {
   webcamX: 0.82,
   webcamY: 0.82,
   transition: 'fade',
-  theme: 'system',
+  theme: isLinux ? 'system' : 'dark',
   ffmpegPath: '',
   openFolderAfterSave: false,
 };
@@ -579,6 +579,15 @@ function createWindow() {
               engine: document.querySelector('#engineLabel')?.textContent,
               fatal: document.body.innerText.includes('não conseguiu iniciar'),
             };
+            const themeSelect = document.querySelector('#themeSelect');
+            themeSelect.value = 'light';
+            themeSelect.dispatchEvent(new Event('change'));
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            const forcedLight = document.documentElement.dataset.theme;
+            themeSelect.value = 'dark';
+            themeSelect.dispatchEvent(new Event('change'));
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            const forcedDark = document.documentElement.dataset.theme;
             await window.aura.setSettings({ saveDir: ${JSON.stringify(smokeSaveDir)} });
             const session = await window.aura.recording.begin({ extension: 'webm' });
             const bytes = new Uint8Array([26, 69, 223, 163, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -591,7 +600,7 @@ function createWindow() {
             await window.aura.library.remove(entry.id);
             const afterDelete = await window.aura.library.list();
             await window.aura.setSettings({ saveDir: '' });
-            return { ...ui, entry: entry.name, entrySize: entry.size, expectedSize: bytes.length, listed: listed.length, afterDelete: afterDelete.length };
+            return { ...ui, forcedLight, forcedDark, entry: entry.name, entrySize: entry.size, expectedSize: bytes.length, listed: listed.length, afterDelete: afterDelete.length };
           })()`);
           console.log('[smoke] dom', JSON.stringify(snapshot));
         } catch (error) {

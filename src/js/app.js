@@ -65,8 +65,7 @@ async function boot() {
 
 function applyTheme() {
   const setting = state.settings.theme || 'system';
-  const followsSystem = setting === 'system' && state.info?.platform === 'linux';
-  const theme = followsSystem
+  const theme = setting === 'system'
     ? (state.systemDark ? 'dark' : 'light')
     : (setting === 'light' ? 'light' : 'dark');
   document.documentElement.dataset.theme = theme;

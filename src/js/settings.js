@@ -66,11 +66,12 @@ export function renderSettings() {
   $('#countdownSelect').value = String(settings.countdown);
 
   const isLinux = state.info.platform === 'linux';
-  $('#themeWrap').classList.toggle('is-hidden', !isLinux);
+  $('#themeWrap').classList.remove('is-hidden');
   $('#themeSelect').value = settings.theme || 'system';
-  $('#gtkThemeHint').textContent = state.info.gtkTheme
-    ? `Tema GTK detectado: ${state.info.gtkTheme}`
-    : 'Segue o tema claro/escuro do sistema.';
+  $('#themeSystemOption').textContent = isLinux ? 'Seguir o sistema (GTK)' : 'Seguir o sistema';
+  $('#gtkThemeHint').textContent = isLinux
+    ? (state.info.gtkTheme ? `Tema GTK detectado: ${state.info.gtkTheme}` : 'Segue o tema claro/escuro do sistema.')
+    : 'Segue o tema claro/escuro do sistema operacional.';
 
   $('#aboutVersion').textContent = state.info.version;
   $('#aboutPlatform').textContent = platformLabel(state.info);
