@@ -49,6 +49,19 @@ export function initRecordView() {
     muteBtn: $('#muteBtn'),
     muteIconUse: $('#muteIcon use'),
     muteLabel: $('#muteLabel'),
+    micVolume: $('#micVolume'),
+    micVolumeValue: $('#micVolumeValue'),
+    systemVolume: $('#systemVolume'),
+    systemVolumeValue: $('#systemVolumeValue'),
+    voiceBoost: $('#voiceBoost'),
+    zoom: $('#zoom'),
+    zoomValue: $('#zoomValue'),
+    overlayText: $('#overlayText'),
+    overlayTimer: $('#overlayTimer'),
+    sceneName: $('#sceneName'),
+    saveSceneBtn: $('#saveSceneBtn'),
+    savedScenes: $('#savedScenes'),
+    savedSceneWrap: $('#savedSceneWrap'),
     liveComposite: $('#liveComposite'),
     sceneSwitcher: $('#sceneSwitcher'),
     regionToggle: $('#regionToggle'),
@@ -177,6 +190,43 @@ export function initRecordView() {
   els.muteBtn.addEventListener('click', () => {
     updateMuteButton(recorder.toggleMicMute());
   });
+
+  const bindVolume = (input, label, setter, key) => {
+    input.addEventListener('input', () => {
+      const percent = Number(input.value);
+      label.textContent = `${percent}%`;
+      setter(percent / 100);
+    });
+    input.addEventListener('change', () => {
+      updateSettings({ [key]: Number(input.value) / 100 });
+    });
+  };
+  bindVolume(els.micVolume, els.micVolumeValue, (value) => recorder?.setMicVolume(value), 'micVolume');
+  bindVolume(els.systemVolume, els.systemVolumeValue, (value) => recorder?.setSystemVolume(value), 'systemVolume');
+
+  els.voiceBoost.addEventListener('change', () => {
+    recorder?.setVoiceBoost(els.voiceBoost.checked);
+    updateSettings({ voiceBoost: els.voiceBoost.checked });
+  });
+
+  els.zoom.addEventListener('input', () => {
+    const percent = Number(els.zoom.value);
+    els.zoomValue.textContent = `${percent}%`;
+    recorder?.setZoom(percent / 100);
+  });
+  els.zoom.addEventListener('change', () => {
+    updateSettings({ zoom: Number(els.zoom.value) / 100 });
+  });
+
+  els.overlayText.addEventListener('input', () => recorder?.setOverlayText(els.overlayText.value));
+  els.overlayText.addEventListener('change', () => updateSettings({ overlayText: els.overlayText.value }));
+  els.overlayTimer.addEventListener('change', () => {
+    recorder?.setOverlayTimer(els.overlayTimer.checked);
+    updateSettings({ overlayTimer: els.overlayTimer.checked });
+  });
+
+  els.saveSceneBtn.addEventListener('click', saveCurrentScene);
+  els.savedScenes.addEventListener('click', onSavedSceneClick);
   els.transitionSelect.addEventListener('change', () => {
     recorder?.setTransition(els.transitionSelect.value);
     updateSettings({ transition: els.transitionSelect.value });
@@ -237,6 +287,7 @@ function syncWebcamFields() {
   els.webcamStyleWrap?.classList.toggle('is-hidden', !enabled);
   els.webcamFilterWrap?.classList.toggle('is-hidden', !enabled);
   els.transitionWrap?.classList.toggle('is-hidden', !enabled);
+  els.savedSceneWrap?.classList.toggle('is-hidden', !enabled);
 }
 
 function updateMuteButton(muted) {
@@ -245,6 +296,78 @@ function updateMuteButton(muted) {
   els.muteLabel.textContent = muted ? 'Ativar som' : 'Silenciar';
   els.muteBtn.classList.toggle('is-muted', Boolean(muted));
   els.muteBtn.setAttribute('aria-pressed', String(Boolean(muted)));
+}
+
+function makeId() {
+  return (window.crypto?.randomUUID?.())
+    || `scene-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function renderSavedScenes() {
+  if (!els.savedScenes) return;
+  const scenes = state.settings.savedScenes || [];
+  if (!scenes.length) {
+    els.savedScenes.innerHTML = '<span class="saved-scenes-empty">Nenhuma cena salva ainda.</span>';
+    return;
+  }
+  els.savedScenes.innerHTML = scenes.map((scene) => `
+    <span class="saved-scene" data-id="${escapeHtml(scene.id)}" role="button" tabindex="0" title="Aplicar ${escapeHtml(scene.name)}">
+      ${escapeHtml(scene.name)}
+      <button type="button" data-remove="${escapeHtml(scene.id)}" aria-label="Remover cena ${escapeHtml(scene.name)}">${icon('close')}</button>
+    </span>`).join('');
+}
+
+async function saveCurrentScene() {
+  const center = recorder?.getWebcamCenter?.() || { x: state.settings.webcamX, y: state.settings.webcamY };
+  const name = els.sceneName.value.trim() || `Cena ${(state.settings.savedScenes?.length || 0) + 1}`;
+  const scene = {
+    id: makeId(),
+    name: name.slice(0, 40),
+    x: center.x,
+    y: center.y,
+    size: state.settings.webcamSize,
+    shape: state.settings.webcamShape,
+    frame: state.settings.webcamFrame,
+    filter: state.settings.webcamFilter,
+    mirror: state.settings.webcamMirror !== false,
+  };
+  const savedScenes = [...(state.settings.savedScenes || []), scene].slice(-12);
+  await updateSettings({ savedScenes });
+  els.sceneName.value = '';
+  toast('Cena salva', scene.name, 'success');
+}
+
+async function onSavedSceneClick(event) {
+  const removeButton = event.target.closest('[data-remove]');
+  if (removeButton) {
+    const id = removeButton.dataset.remove;
+    await updateSettings({
+      savedScenes: (state.settings.savedScenes || []).filter((scene) => scene.id !== id),
+    });
+    return;
+  }
+  const chip = event.target.closest('.saved-scene');
+  if (!chip) return;
+  const scene = (state.settings.savedScenes || []).find((item) => item.id === chip.dataset.id);
+  if (!scene) return;
+  await updateSettings({
+    webcamX: scene.x,
+    webcamY: scene.y,
+    webcamSize: scene.size,
+    webcamShape: scene.shape,
+    webcamFrame: scene.frame,
+    webcamFilter: scene.filter,
+    webcamMirror: scene.mirror,
+  });
+  if (recorder?.active) {
+    recorder.setWebcamCenter(scene.x, scene.y);
+    recorder.setWebcamSize(scene.size);
+    recorder.setWebcamFrame(scene.frame);
+    recorder.setWebcamStyle({ shape: scene.shape, filter: scene.filter, mirror: scene.mirror });
+    recorder.setScene('custom');
+    setSceneChips('custom');
+  }
+  toast('Cena aplicada', scene.name, 'info');
 }
 
 function setSceneChips(scene) {
@@ -271,6 +394,22 @@ export function syncRecordControls() {
   if (els.webcamShape) els.webcamShape.value = state.settings.webcamShape || 'rounded';
   if (els.webcamMirror) els.webcamMirror.value = state.settings.webcamMirror === false ? 'off' : 'on';
   if (els.webcamFilter) els.webcamFilter.value = state.settings.webcamFilter || 'none';
+  if (els.micVolume) {
+    els.micVolume.value = String(Math.round((state.settings.micVolume ?? 1) * 100));
+    els.micVolumeValue.textContent = `${els.micVolume.value}%`;
+  }
+  if (els.systemVolume) {
+    els.systemVolume.value = String(Math.round((state.settings.systemVolume ?? 1) * 100));
+    els.systemVolumeValue.textContent = `${els.systemVolume.value}%`;
+  }
+  if (els.voiceBoost) els.voiceBoost.checked = Boolean(state.settings.voiceBoost);
+  if (els.zoom) {
+    els.zoom.value = String(Math.round((state.settings.zoom ?? 1) * 100));
+    els.zoomValue.textContent = `${els.zoom.value}%`;
+  }
+  if (els.overlayText) els.overlayText.value = state.settings.overlayText || '';
+  if (els.overlayTimer) els.overlayTimer.checked = Boolean(state.settings.overlayTimer);
+  renderSavedScenes();
   if (els.transitionSelect) els.transitionSelect.value = state.settings.transition || 'fade';
   els.webcamPreview.dataset.position = state.settings.webcamPosition || 'br';
   syncWebcamFields();
@@ -463,6 +602,14 @@ async function handleRecord() {
       webcamY: state.settings.webcamY,
       transition: state.settings.transition,
       region: region ? { ...region } : null,
+      micVolume: state.settings.micVolume,
+      systemVolume: state.settings.systemVolume,
+      voiceBoost: Boolean(state.settings.voiceBoost),
+      zoom: state.settings.zoom,
+      zoomX: state.settings.zoomX,
+      zoomY: state.settings.zoomY,
+      overlayText: state.settings.overlayText,
+      overlayTimer: Boolean(state.settings.overlayTimer),
       webcamPreviewVideo: els.webcamPreview,
       compositeCanvas: els.liveComposite,
       previewVideo: els.livePreview,
@@ -654,15 +801,24 @@ function canvasPoint(event) {
 
 function bindWebcamDrag() {
   const canvas = els.liveComposite;
+  let zoomClick = false;
+
   canvas.addEventListener('pointerdown', (event) => {
-    if (!recorder || recorder.scene !== 'custom' || canvas.hidden || !canvas.width) return;
+    if (!recorder || canvas.hidden || !canvas.width) return;
     const point = canvasPoint(event);
-    if (!recorder.hitTestWebcam(point.x, point.y)) return;
-    event.preventDefault();
-    draggingWebcam = true;
-    try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
-    canvas.classList.add('is-dragging-webcam');
+    if (recorder.scene === 'custom' && recorder.hitTestWebcam(point.x, point.y)) {
+      event.preventDefault();
+      draggingWebcam = true;
+      try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+      canvas.classList.add('is-dragging-webcam');
+      return;
+    }
+    if ((recorder.getZoom?.() || 1) > 1) {
+      zoomClick = true;
+      recorder.setZoomCenter(point.x, point.y);
+    }
   });
+
   canvas.addEventListener('pointermove', (event) => {
     if (!recorder || canvas.hidden || !canvas.width) return;
     const point = canvasPoint(event);
@@ -672,15 +828,23 @@ function bindWebcamDrag() {
       canvas.classList.toggle('is-over-webcam', recorder.hitTestWebcam(point.x, point.y));
     }
   });
+
   canvas.addEventListener('pointerup', async (event) => {
     canvas.classList.remove('is-dragging-webcam');
     canvas.classList.remove('is-over-webcam');
-    if (!draggingWebcam) return;
-    draggingWebcam = false;
-    try { canvas.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
-    const center = recorder?.getWebcamCenter?.();
-    if (center) await updateSettings({ webcamX: center.x, webcamY: center.y });
+    if (draggingWebcam) {
+      draggingWebcam = false;
+      try { canvas.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+      const center = recorder?.getWebcamCenter?.();
+      if (center) await updateSettings({ webcamX: center.x, webcamY: center.y });
+    }
+    if (zoomClick) {
+      zoomClick = false;
+      const center = recorder?.getZoomCenter?.();
+      if (center) await updateSettings({ zoomX: center.x, zoomY: center.y });
+    }
   });
+
   canvas.addEventListener('pointerleave', () => {
     if (!draggingWebcam) canvas.classList.remove('is-over-webcam');
   });

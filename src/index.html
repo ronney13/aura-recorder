@@ -199,6 +199,12 @@
                   </div>
                 </div>
 
+                <div class="slider-row">
+                  <span class="slider-label">Volume</span>
+                  <input type="range" id="micVolume" min="0" max="200" step="5" aria-label="Volume do microfone">
+                  <span class="slider-value" id="micVolumeValue">100%</span>
+                </div>
+
                 <div class="toggle-row">
                   <div class="toggle-copy">
                     <span class="toggle-title">
@@ -209,6 +215,26 @@
                   </div>
                   <label class="switch">
                     <input type="checkbox" id="systemToggle">
+                    <span></span>
+                  </label>
+                </div>
+
+                <div class="slider-row">
+                  <span class="slider-label">Volume</span>
+                  <input type="range" id="systemVolume" min="0" max="200" step="5" aria-label="Volume do áudio do sistema">
+                  <span class="slider-value" id="systemVolumeValue">100%</span>
+                </div>
+
+                <div class="toggle-row">
+                  <div class="toggle-copy">
+                    <span class="toggle-title">
+                      <svg class="icon"><use href="#i-aura"></use></svg>
+                      Realçar voz
+                    </span>
+                    <span class="toggle-sub">Compressor e corte de graves</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="voiceBoost">
                     <span></span>
                   </label>
                 </div>
@@ -256,6 +282,9 @@
                     <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
                   </div>
                 </div>
+
+                <details class="advanced">
+                  <summary>Mais opções de composição</summary>
 
                 <div class="field-row is-hidden" id="webcamFxWrap">
                   <div class="select-wrap">
@@ -311,10 +340,48 @@
                       <option value="fade">Transição: crossfade</option>
                       <option value="black">Transição: fade preto</option>
                       <option value="slide">Transição: deslizar</option>
+                      <option value="wipe">Transição: cortina</option>
+                      <option value="zoom">Transição: zoom</option>
                     </select>
                     <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
                   </div>
                 </div>
+
+                <div class="field field-compact is-hidden" id="savedSceneWrap">
+                  <span class="mini-label">Cenas salvas</span>
+                  <div class="scene-save-row">
+                    <input class="text-input" id="sceneName" type="text" placeholder="Nome da cena" maxlength="40">
+                    <button class="ghost-btn" id="saveSceneBtn">Salvar</button>
+                  </div>
+                  <div class="saved-scenes" id="savedScenes"></div>
+                </div>
+
+                <div class="slider-row">
+                  <span class="slider-label">Zoom</span>
+                  <input type="range" id="zoom" min="100" max="300" step="10" aria-label="Zoom da tela">
+                  <span class="slider-value" id="zoomValue">100%</span>
+                </div>
+                <p class="hint">Com zoom acima de 100%, clique na prévia para focar o ponto.</p>
+
+                <div class="field field-compact">
+                  <label for="overlayText">Título na gravação</label>
+                  <input class="text-input" id="overlayText" type="text" placeholder="Opcional - aparece no vídeo" maxlength="80">
+                </div>
+
+                <div class="toggle-row">
+                  <div class="toggle-copy">
+                    <span class="toggle-title">
+                      <svg class="icon"><use href="#i-clock"></use></svg>
+                      Tempo de gravação
+                    </span>
+                    <span class="toggle-sub">Mostra o tempo sobre o vídeo</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="overlayTimer">
+                    <span></span>
+                  </label>
+                </div>
+                </details>
               </section>
 
               <section class="glass dock" id="dock">

@@ -46,6 +46,9 @@ const SETTINGS_DEFAULTS = {
   micEnabled: true,
   systemAudioEnabled: true,
   micDeviceId: '',
+  micVolume: 1,
+  systemVolume: 1,
+  voiceBoost: false,
   webcamEnabled: false,
   webcamDeviceId: '',
   webcamPosition: 'br',
@@ -58,6 +61,12 @@ const SETTINGS_DEFAULTS = {
   webcamX: 0.82,
   webcamY: 0.82,
   transition: 'fade',
+  zoom: 1,
+  zoomX: 0.5,
+  zoomY: 0.5,
+  overlayText: '',
+  overlayTimer: false,
+  savedScenes: [],
   theme: isLinux ? 'system' : 'dark',
   ffmpegPath: '',
   openFolderAfterSave: false,
@@ -157,9 +166,26 @@ function setSettings(patch) {
   next.webcamMirror = Boolean(next.webcamMirror);
   next.webcamShape = ['rounded', 'circle'].includes(next.webcamShape) ? next.webcamShape : 'rounded';
   next.webcamFilter = ['none', 'mono', 'warm', 'cool', 'soft'].includes(next.webcamFilter) ? next.webcamFilter : 'none';
-  next.webcamX = Math.min(1, Math.max(0, Number(next.webcamX) || 0.82));
-  next.webcamY = Math.min(1, Math.max(0, Number(next.webcamY) || 0.82));
-  next.transition = ['fade', 'black', 'slide'].includes(next.transition) ? next.transition : 'fade';
+  const clamp01 = (value, fallback) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : fallback;
+  };
+  next.webcamX = clamp01(next.webcamX, 0.82);
+  next.webcamY = clamp01(next.webcamY, 0.82);
+  const volume = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(2, Math.max(0, number)) : 1;
+  };
+  next.micVolume = volume(next.micVolume);
+  next.systemVolume = volume(next.systemVolume);
+  next.voiceBoost = Boolean(next.voiceBoost);
+  next.zoom = Math.min(3, Math.max(1, Number(next.zoom) || 1));
+  next.zoomX = clamp01(next.zoomX, 0.5);
+  next.zoomY = clamp01(next.zoomY, 0.5);
+  next.overlayText = typeof next.overlayText === 'string' ? next.overlayText.slice(0, 80) : '';
+  next.overlayTimer = Boolean(next.overlayTimer);
+  next.savedScenes = sanitizeSavedScenes(next.savedScenes);
+  next.transition = ['fade', 'black', 'slide', 'wipe', 'zoom'].includes(next.transition) ? next.transition : 'fade';
   next.theme = ['system', 'light', 'dark'].includes(next.theme) ? next.theme : 'system';
   next.ffmpegPath = typeof next.ffmpegPath === 'string' ? next.ffmpegPath : '';
   writeJson(userFile('settings.json'), next);
@@ -440,6 +466,26 @@ function gtkThemeName() {
     }
   }
   return process.env.GTK_THEME || '';
+}
+
+function sanitizeSavedScenes(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 12).map((scene) => {
+    if (!scene || typeof scene !== 'object') return null;
+    const x = Number(scene.x);
+    const y = Number(scene.y);
+    return {
+      id: typeof scene.id === 'string' && scene.id ? scene.id.slice(0, 40) : crypto.randomUUID(),
+      name: (typeof scene.name === 'string' && scene.name.trim() ? scene.name.trim() : 'Cena').slice(0, 40),
+      x: Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0.82,
+      y: Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0.82,
+      size: ['sm', 'md', 'lg'].includes(scene.size) ? scene.size : 'md',
+      shape: ['rounded', 'circle'].includes(scene.shape) ? scene.shape : 'rounded',
+      frame: ['ring', 'glass', 'none'].includes(scene.frame) ? scene.frame : 'ring',
+      filter: ['none', 'mono', 'warm', 'cool', 'soft'].includes(scene.filter) ? scene.filter : 'none',
+      mirror: scene.mirror !== false,
+    };
+  }).filter(Boolean);
 }
 
 function formatStamp(date) {

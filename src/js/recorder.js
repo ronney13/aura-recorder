@@ -63,6 +63,7 @@ export class Recorder {
     this.frequencyData = null;
     this.micGain = null;
     this.micMuted = false;
+    this.systemGains = [];
     this.token = null;
     this.mime = 'video/webm';
     this.bitrate = 8000000;
@@ -141,7 +142,7 @@ export class Recorder {
     const audioSources = [];
 
     const displayAudio = this.displayStream.getAudioTracks()[0];
-    if (displayAudio) audioSources.push({ track: displayAudio, gain: 0.9 });
+    if (displayAudio) audioSources.push({ track: displayAudio, gain: 0.9, role: 'system' });
 
     if (options.micEnabled) {
       try {
@@ -172,7 +173,7 @@ export class Recorder {
             video: false,
           });
           const monitorTrack = this.monitorStream.getAudioTracks()[0];
-          if (monitorTrack) audioSources.push({ track: monitorTrack, gain: 0.9 });
+          if (monitorTrack) audioSources.push({ track: monitorTrack, gain: 0.9, role: 'system' });
         } else {
           this.handlers.onWarning?.('Áudio do sistema no Linux', 'Nenhuma fonte "Monitor" encontrada. Ative um monitor de saída no PipeWire/PulseAudio.');
         }
@@ -228,8 +229,13 @@ export class Recorder {
       await this.startWebcam(options);
     }
 
+    const needsComposite = Boolean(this.webcamStream)
+      || Boolean(this.options?.region)
+      || this.getZoom() > 1
+      || Boolean(this.options?.overlayText)
+      || Boolean(this.options?.overlayTimer);
     let outputVideoTrack = videoTrack;
-    if (this.webcamStream || this.options?.region) {
+    if (needsComposite) {
       this.setupComposite(quality);
       const compositeTrack = this.compositeStream?.getVideoTracks()[0];
       if (compositeTrack) outputVideoTrack = compositeTrack;
@@ -332,6 +338,26 @@ export class Recorder {
         context.translate(width, 0);
         this.drawScene(context, width, height);
         context.restore();
+      } else if (transitioning && this.transitionStyle === 'wipe') {
+        context.drawImage(this.transitionCanvas, 0, 0, width, height);
+        context.save();
+        context.beginPath();
+        context.rect(0, 0, eased * width, height);
+        context.clip();
+        this.drawScene(context, width, height);
+        context.restore();
+        context.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        context.fillRect(Math.max(0, eased * width - 2), 0, 2, height);
+      } else if (transitioning && this.transitionStyle === 'zoom') {
+        context.drawImage(this.transitionCanvas, 0, 0, width, height);
+        const scale = 1.06 - 0.06 * eased;
+        context.save();
+        context.globalAlpha = eased;
+        context.translate(width / 2, height / 2);
+        context.scale(scale, scale);
+        context.translate(-width / 2, -height / 2);
+        this.drawScene(context, width, height);
+        context.restore();
       } else {
         this.drawScene(context, width, height);
         if (transitioning) {
@@ -349,6 +375,8 @@ export class Recorder {
           }
         }
       }
+
+      this.drawOverlay(context, width, height);
 
       if (transitioning && progress >= 1) {
         this.transitionActive = false;
@@ -417,10 +445,22 @@ export class Recorder {
     const videoWidth = screen.videoWidth;
     const videoHeight = screen.videoHeight;
     const region = this.options?.region;
-    const sourceX = region ? region.x * videoWidth : 0;
-    const sourceY = region ? region.y * videoHeight : 0;
-    const sourceWidth = region ? Math.max(1, region.w * videoWidth) : videoWidth;
-    const sourceHeight = region ? Math.max(1, region.h * videoHeight) : videoHeight;
+    let sourceX = region ? region.x * videoWidth : 0;
+    let sourceY = region ? region.y * videoHeight : 0;
+    let sourceWidth = region ? Math.max(1, region.w * videoWidth) : videoWidth;
+    let sourceHeight = region ? Math.max(1, region.h * videoHeight) : videoHeight;
+
+    const zoom = this.getZoom();
+    if (zoom > 1) {
+      const zoomedWidth = sourceWidth / zoom;
+      const zoomedHeight = sourceHeight / zoom;
+      const centerX = Number(this.options?.zoomX ?? 0.5);
+      const centerY = Number(this.options?.zoomY ?? 0.5);
+      sourceX += Math.min(Math.max(centerX * sourceWidth - zoomedWidth / 2, 0), sourceWidth - zoomedWidth);
+      sourceY += Math.min(Math.max(centerY * sourceHeight - zoomedHeight / 2, 0), sourceHeight - zoomedHeight);
+      sourceWidth = zoomedWidth;
+      sourceHeight = zoomedHeight;
+    }
 
     const scale = Math.max(dw / sourceWidth, dh / sourceHeight);
     const cropWidth = dw / scale;
@@ -438,6 +478,40 @@ export class Recorder {
     );
   }
 
+  drawOverlay(context, width, height) {
+    const text = String(this.options?.overlayText || '').trim();
+    const showTimer = Boolean(this.options?.overlayTimer);
+    if (!text && !showTimer) return;
+    const parts = [];
+    if (text) parts.push(text);
+    if (showTimer) parts.push(formatElapsed(this.elapsedSeconds()));
+    const label = parts.join('  ·  ');
+    const fontSize = Math.max(14, Math.round(height * 0.028));
+    context.save();
+    context.font = `600 ${fontSize}px "Segoe UI", Ubuntu, Cantarell, sans-serif`;
+    const metrics = context.measureText(label);
+    const paddingX = fontSize * 0.7;
+    const paddingY = fontSize * 0.42;
+    const pillWidth = metrics.width + paddingX * 2;
+    const pillHeight = fontSize + paddingY * 2;
+    const margin = Math.round(width * 0.022);
+    const x = margin;
+    const y = height - pillHeight - margin;
+    context.fillStyle = 'rgba(6, 6, 12, 0.62)';
+    context.beginPath();
+    context.roundRect(x, y, pillWidth, pillHeight, pillHeight / 2);
+    context.fill();
+    context.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    context.lineWidth = Math.max(1, Math.round(height * 0.0016));
+    context.beginPath();
+    context.roundRect(x + 0.5, y + 0.5, pillWidth - 1, pillHeight - 1, pillHeight / 2);
+    context.stroke();
+    context.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    context.textBaseline = 'middle';
+    context.fillText(label, x + paddingX, y + pillHeight / 2);
+    context.restore();
+  }
+
   async mixAudio(sources) {
     if (!sources.length) {
       this.analyser = null;
@@ -450,6 +524,9 @@ export class Recorder {
     }
     this.micGain = null;
     this.micMuted = false;
+    this.systemGains = [];
+    this.voiceHighpass = null;
+    this.voiceCompressor = null;
     const destination = this.audioContext.createMediaStreamDestination();
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 512;
@@ -459,15 +536,64 @@ export class Recorder {
     for (const { track, gain, role } of sources) {
       const input = this.audioContext.createMediaStreamSource(new MediaStream([track]));
       const gainNode = this.audioContext.createGain();
-      gainNode.gain.value = gain ?? 1;
-      input.connect(gainNode);
+      const volume = role === 'mic'
+        ? Number(this.options?.micVolume ?? 1)
+        : role === 'system' ? Number(this.options?.systemVolume ?? 1) : 1;
+      const effectiveGain = (gain ?? 1) * (Number.isFinite(volume) ? volume : 1);
+      gainNode.gain.value = effectiveGain;
+
+      if (role === 'mic') {
+        this.voiceHighpass = this.audioContext.createBiquadFilter();
+        this.voiceHighpass.type = 'highpass';
+        this.voiceCompressor = this.audioContext.createDynamicsCompressor();
+        input.connect(this.voiceHighpass);
+        this.voiceHighpass.connect(this.voiceCompressor);
+        this.voiceCompressor.connect(gainNode);
+        this.micGain = { node: gainNode, base: gain ?? 1, value: effectiveGain };
+        this.applyVoiceBoost();
+      } else {
+        input.connect(gainNode);
+        if (role === 'system') this.systemGains.push({ node: gainNode, base: gain ?? 1 });
+      }
+
       gainNode.connect(destination);
       // MediaStreamAudioDestinationNode has no outputs, so the meter taps
       // the gain stage instead of the destination.
       gainNode.connect(this.analyser);
-      if (role === 'mic') this.micGain = { node: gainNode, value: gain ?? 1 };
     }
     return destination.stream.getAudioTracks()[0] || null;
+  }
+
+  applyVoiceBoost() {
+    const on = Boolean(this.options?.voiceBoost);
+    if (this.voiceHighpass) this.voiceHighpass.frequency.value = on ? 90 : 10;
+    if (this.voiceCompressor) {
+      this.voiceCompressor.threshold.value = on ? -24 : 0;
+      this.voiceCompressor.knee.value = on ? 30 : 0;
+      this.voiceCompressor.ratio.value = on ? 4 : 1;
+      this.voiceCompressor.attack.value = 0.003;
+      this.voiceCompressor.release.value = 0.25;
+    }
+  }
+
+  setVoiceBoost(enabled) {
+    if (this.options) this.options.voiceBoost = Boolean(enabled);
+    this.applyVoiceBoost();
+  }
+
+  setMicVolume(value) {
+    const volume = Math.min(2, Math.max(0, Number(value) || 0));
+    if (this.options) this.options.micVolume = volume;
+    if (this.micGain) {
+      this.micGain.value = this.micGain.base * volume;
+      this.micGain.node.gain.value = this.micMuted ? 0 : this.micGain.value;
+    }
+  }
+
+  setSystemVolume(value) {
+    const volume = Math.min(2, Math.max(0, Number(value) || 0));
+    if (this.options) this.options.systemVolume = volume;
+    for (const item of this.systemGains || []) item.node.gain.value = item.base * volume;
   }
 
   setMicMuted(muted) {
@@ -652,8 +778,38 @@ export class Recorder {
   }
 
   setTransition(style) {
-    this.transitionStyle = ['fade', 'black', 'slide'].includes(style) ? style : 'fade';
+    this.transitionStyle = ['fade', 'black', 'slide', 'wipe', 'zoom'].includes(style) ? style : 'fade';
     if (this.options) this.options.transition = this.transitionStyle;
+  }
+
+  setZoom(value) {
+    if (this.options) this.options.zoom = Math.min(3, Math.max(1, Number(value) || 1));
+  }
+
+  getZoom() {
+    return Math.min(3, Math.max(1, Number(this.options?.zoom) || 1));
+  }
+
+  setZoomCenter(x, y) {
+    if (!this.options) return;
+    const clamp01 = (value) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : 0.5;
+    };
+    this.options.zoomX = clamp01(x);
+    this.options.zoomY = clamp01(y);
+  }
+
+  getZoomCenter() {
+    return { x: Number(this.options?.zoomX ?? 0.5), y: Number(this.options?.zoomY ?? 0.5) };
+  }
+
+  setOverlayText(text) {
+    if (this.options) this.options.overlayText = String(text ?? '').slice(0, 80);
+  }
+
+  setOverlayTimer(enabled) {
+    if (this.options) this.options.overlayTimer = Boolean(enabled);
   }
 
   stop() {
@@ -867,6 +1023,9 @@ export class Recorder {
     this.canvas = null;
     this.canvasContext = null;
     this.drawTimer = null;
+    this.systemGains = [];
+    this.voiceHighpass = null;
+    this.voiceCompressor = null;
     this.scene = 'screen';
     this.transitionCanvas = null;
     this.transitionActive = false;
@@ -884,6 +1043,16 @@ function webcamScale(size) {
   if (size === 'sm') return 0.14;
   if (size === 'lg') return 0.28;
   return 0.2;
+}
+
+function formatElapsed(totalSeconds) {
+  const total = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function drawCoverInto(context, source, x, y, width, height) {
