@@ -68,6 +68,9 @@ const SETTINGS_DEFAULTS = {
   overlayTimer: false,
   savedScenes: [],
   minimizeOnRecord: false,
+  screenFilter: 'none',
+  vignette: false,
+  autoStopMinutes: 0,
   theme: isLinux ? 'system' : 'dark',
   ffmpegPath: '',
   openFolderAfterSave: false,
@@ -187,6 +190,9 @@ function setSettings(patch) {
   next.overlayTimer = Boolean(next.overlayTimer);
   next.savedScenes = sanitizeSavedScenes(next.savedScenes);
   next.minimizeOnRecord = Boolean(next.minimizeOnRecord);
+  next.screenFilter = ['none', 'vivid', 'soft', 'contrast', 'mono'].includes(next.screenFilter) ? next.screenFilter : 'none';
+  next.vignette = Boolean(next.vignette);
+  next.autoStopMinutes = Math.min(240, Math.max(0, Number(next.autoStopMinutes) || 0));
   next.transition = ['fade', 'black', 'slide', 'wipe', 'zoom'].includes(next.transition) ? next.transition : 'fade';
   next.theme = ['system', 'light', 'dark'].includes(next.theme) ? next.theme : 'system';
   next.ffmpegPath = typeof next.ffmpegPath === 'string' ? next.ffmpegPath : '';
@@ -565,6 +571,36 @@ async function deleteRecording(entryId) {
   return true;
 }
 
+async function extractAudio(entryId) {
+  const library = readLibrary();
+  const entry = library.entries.find((item) => item.id === entryId);
+  if (!entry) throw new Error('Gravação não encontrada.');
+  if (!fs.existsSync(entry.path)) throw new Error('O arquivo da gravação não existe mais.');
+  const ffmpeg = findFfmpeg();
+  if (!ffmpeg) throw new Error('FFmpeg não encontrado. Instale o FFmpeg para extrair áudio.');
+  const outPath = entry.path.replace(/\.[^.\\/]+$/, '') + '.mp3';
+
+  await new Promise((resolve, reject) => {
+    const child = spawn(ffmpeg.command, [
+      '-hide_banner', '-y', '-i', entry.path,
+      '-vn', '-c:a', 'libmp3lame', '-q:a', '2',
+      outPath,
+    ], { windowsHide: true });
+    let stderr = '';
+    child.stderr.on('data', (data) => {
+      stderr += data.toString();
+      if (stderr.length > 8000) stderr = stderr.slice(-8000);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Não foi possível extrair o áudio (código ${code}).\n${stderr.trim().split('\n').slice(-3).join('\n')}`));
+    });
+  });
+
+  if (!SMOKE_TEST) shell.showItemInFolder(outPath);
+  return outPath;
+}
 async function cleanupStaleParts(directory) {
   try {
     const entries = await fsp.readdir(directory);
@@ -737,6 +773,40 @@ function createWindow() {
           }
         } catch (error) {
           console.error('[smoke] delete-while-converting check failed', error);
+        }
+
+        try {
+          const ffmpeg = findFfmpeg();
+          if (ffmpeg) {
+            const audioSource = path.join(smokeSaveDir, 'smoke-audio.webm');
+            const generated = spawnSync(ffmpeg.command, [
+              '-hide_banner', '-y',
+              '-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x180:rate=30',
+              '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+              '-c:v', 'libvpx', '-c:a', 'libopus', '-shortest', audioSource,
+            ], { windowsHide: true });
+            if (generated.status === 0) {
+              const stat = await fsp.stat(audioSource);
+              const library = readLibrary();
+              const id = crypto.randomUUID();
+              library.entries.push({
+                id, name: 'smoke-audio.webm', path: audioSource, thumb: null,
+                duration: 2, size: stat.size, width: 320, height: 180,
+                mime: 'video/webm', sourceName: 'smoke', sourceKind: 'screen', createdAt: Date.now(),
+              });
+              writeLibrary(library);
+              const mp3 = await extractAudio(id);
+              const mp3Stat = await fsp.stat(mp3);
+              console.log('[smoke] audio-extracted', JSON.stringify({ file: path.basename(mp3), size: mp3Stat.size }));
+              await fsp.rm(mp3, { force: true });
+              await fsp.rm(audioSource, { force: true });
+              const cleaned = readLibrary();
+              cleaned.entries = [];
+              writeLibrary(cleaned);
+            }
+          }
+        } catch (error) {
+          console.error('[smoke] extract-audio check failed', error);
         }
 
         await fsp.rm(smokeSaveDir, { recursive: true, force: true }).catch(() => {});
@@ -949,6 +1019,7 @@ function registerIpc() {
   ipcMain.handle('library:delete', (_event, id) => deleteRecording(id));
 
   ipcMain.handle('library:convert', (_event, id) => convertRecording(id));
+  ipcMain.handle('library:extract-audio', (_event, id) => extractAudio(id));
 
   ipcMain.handle('recording:begin', async (_event, meta = {}) => {
     const settings = getSettings();

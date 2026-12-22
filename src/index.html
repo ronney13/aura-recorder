@@ -364,6 +364,46 @@
                 <p class="hint">Com zoom acima de 100%, clique na prévia para focar o ponto.</p>
 
                 <div class="field field-compact">
+                  <div class="select-wrap">
+                    <select id="screenFilter" aria-label="Filtro da tela">
+                      <option value="none">Tela: sem filtro</option>
+                      <option value="vivid">Tela: vibrante</option>
+                      <option value="soft">Tela: suave</option>
+                      <option value="contrast">Tela: alto contraste</option>
+                      <option value="mono">Tela: preto e branco</option>
+                    </select>
+                    <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
+                  </div>
+                </div>
+
+                <div class="toggle-row">
+                  <div class="toggle-copy">
+                    <span class="toggle-title">
+                      <svg class="icon"><use href="#i-film"></use></svg>
+                      Vinheta
+                    </span>
+                    <span class="toggle-sub">Escurece as bordas do vídeo</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="vignetteToggle">
+                    <span></span>
+                  </label>
+                </div>
+
+                <div class="field field-compact">
+                  <div class="select-wrap">
+                    <select id="autoStop" aria-label="Parar automaticamente">
+                      <option value="0">Parar automaticamente: desligado</option>
+                      <option value="5">Parar após 5 minutos</option>
+                      <option value="10">Parar após 10 minutos</option>
+                      <option value="30">Parar após 30 minutos</option>
+                      <option value="60">Parar após 60 minutos</option>
+                    </select>
+                    <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
+                  </div>
+                </div>
+
+                <div class="field field-compact">
                   <label for="overlayText">Título na gravação</label>
                   <input class="text-input" id="overlayText" type="text" placeholder="Opcional - aparece no vídeo" maxlength="80">
                 </div>

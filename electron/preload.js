@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('aura', {
     list: () => ipcRenderer.invoke('library:list'),
     remove: (id) => ipcRenderer.invoke('library:delete', id),
     convert: (id) => ipcRenderer.invoke('library:convert', id),
+    extractAudio: (id) => ipcRenderer.invoke('library:extract-audio', id),
     reveal: (id) => ipcRenderer.invoke('library:reveal', id),
     openFolder: () => ipcRenderer.invoke('library:open-folder'),
   },

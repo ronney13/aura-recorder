@@ -16,6 +16,7 @@ let regionMode = false;
 let regionDragStart = null;
 let draggingWebcam = false;
 let minimizedForRecording = false;
+let autoStopTimer = null;
 
 function isWayland() {
   return state.info?.platform === 'linux' && state.info?.sessionType === 'wayland';
@@ -63,6 +64,9 @@ export function initRecordView() {
     saveSceneBtn: $('#saveSceneBtn'),
     savedScenes: $('#savedScenes'),
     savedSceneWrap: $('#savedSceneWrap'),
+    screenFilter: $('#screenFilter'),
+    vignetteToggle: $('#vignetteToggle'),
+    autoStop: $('#autoStop'),
     liveComposite: $('#liveComposite'),
     sceneSwitcher: $('#sceneSwitcher'),
     regionToggle: $('#regionToggle'),
@@ -228,6 +232,18 @@ export function initRecordView() {
 
   els.saveSceneBtn.addEventListener('click', saveCurrentScene);
   els.savedScenes.addEventListener('click', onSavedSceneClick);
+
+  els.screenFilter.addEventListener('change', () => {
+    recorder?.setScreenFilter(els.screenFilter.value);
+    updateSettings({ screenFilter: els.screenFilter.value });
+  });
+  els.vignetteToggle.addEventListener('change', () => {
+    recorder?.setVignette(els.vignetteToggle.checked);
+    updateSettings({ vignette: els.vignetteToggle.checked });
+  });
+  els.autoStop.addEventListener('change', () => {
+    updateSettings({ autoStopMinutes: Number(els.autoStop.value) });
+  });
   els.transitionSelect.addEventListener('change', () => {
     recorder?.setTransition(els.transitionSelect.value);
     updateSettings({ transition: els.transitionSelect.value });
@@ -423,6 +439,9 @@ export function syncRecordControls() {
   }
   if (els.overlayText) els.overlayText.value = state.settings.overlayText || '';
   if (els.overlayTimer) els.overlayTimer.checked = Boolean(state.settings.overlayTimer);
+  if (els.screenFilter) els.screenFilter.value = state.settings.screenFilter || 'none';
+  if (els.vignetteToggle) els.vignetteToggle.checked = Boolean(state.settings.vignette);
+  if (els.autoStop) els.autoStop.value = String(state.settings.autoStopMinutes || 0);
   renderSavedScenes();
   if (els.transitionSelect) els.transitionSelect.value = state.settings.transition || 'fade';
   els.webcamPreview.dataset.position = state.settings.webcamPosition || 'br';
@@ -541,6 +560,10 @@ function applyRecordingState({ recording, paused }) {
   if (state.recording) {
     els.meta.textContent = state.paused ? 'Pausado' : 'Gravando…';
   } else {
+    if (autoStopTimer) {
+      clearTimeout(autoStopTimer);
+      autoStopTimer = null;
+    }
     els.timer.textContent = '00:00:00';
     els.meta.textContent = 'Pronto para gravar';
     els.titlebarTime.textContent = '00:00';
@@ -628,6 +651,8 @@ async function handleRecord() {
       zoomY: state.settings.zoomY,
       overlayText: state.settings.overlayText,
       overlayTimer: Boolean(state.settings.overlayTimer),
+      screenFilter: state.settings.screenFilter,
+      vignette: Boolean(state.settings.vignette),
       webcamPreviewVideo: els.webcamPreview,
       compositeCanvas: els.liveComposite,
       previewVideo: els.livePreview,
@@ -642,6 +667,14 @@ async function handleRecord() {
     if (state.settings.minimizeOnRecord) {
       minimizedForRecording = true;
       window.aura.window.minimize();
+    }
+    const autoStopMinutes = Number(state.settings.autoStopMinutes) || 0;
+    if (autoStopMinutes > 0) {
+      autoStopTimer = setTimeout(() => {
+        autoStopTimer = null;
+        toast('Tempo limite', 'A gravação foi encerrada automaticamente.', 'info');
+        recorder.stop();
+      }, autoStopMinutes * 60000);
     }
   } catch (error) {
     countdownActive = false;

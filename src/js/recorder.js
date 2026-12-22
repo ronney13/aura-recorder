@@ -233,7 +233,9 @@ export class Recorder {
       || Boolean(this.options?.region)
       || this.getZoom() > 1
       || Boolean(this.options?.overlayText)
-      || Boolean(this.options?.overlayTimer);
+      || Boolean(this.options?.overlayTimer)
+      || (this.options?.screenFilter && this.options.screenFilter !== 'none')
+      || Boolean(this.options?.vignette);
     let outputVideoTrack = videoTrack;
     if (needsComposite) {
       this.setupComposite(quality);
@@ -378,6 +380,8 @@ export class Recorder {
 
       this.drawOverlay(context, width, height);
 
+      if (this.options?.vignette) drawVignette(context, width, height);
+
       if (transitioning && progress >= 1) {
         this.transitionActive = false;
         this.transitionCanvas = null;
@@ -465,6 +469,9 @@ export class Recorder {
     const scale = Math.max(dw / sourceWidth, dh / sourceHeight);
     const cropWidth = dw / scale;
     const cropHeight = dh / scale;
+    const filter = SCREEN_FILTER_CSS[this.options?.screenFilter];
+    context.save();
+    if (filter) context.filter = filter;
     context.drawImage(
       screen,
       sourceX + (sourceWidth - cropWidth) / 2,
@@ -476,6 +483,7 @@ export class Recorder {
       dw,
       dh,
     );
+    context.restore();
   }
 
   drawOverlay(context, width, height) {
@@ -812,6 +820,15 @@ export class Recorder {
     if (this.options) this.options.overlayTimer = Boolean(enabled);
   }
 
+  setScreenFilter(filter) {
+    if (!this.options) return;
+    this.options.screenFilter = ['none', 'vivid', 'soft', 'contrast', 'mono'].includes(filter) ? filter : 'none';
+  }
+
+  setVignette(enabled) {
+    if (this.options) this.options.vignette = Boolean(enabled);
+  }
+
   stop() {
     if (!this.mediaRecorder || this.mediaRecorder.state === 'inactive' || this.stopping) return;
     this.stopping = true;
@@ -1080,6 +1097,26 @@ const FILTER_CSS = {
   cool: 'saturate(1.08) hue-rotate(10deg) brightness(1.02)',
   soft: 'saturate(1.05) brightness(1.05) contrast(0.95)',
 };
+
+const SCREEN_FILTER_CSS = {
+  vivid: 'saturate(1.18) contrast(1.04)',
+  soft: 'saturate(1.05) brightness(1.03) contrast(0.97)',
+  contrast: 'contrast(1.18) saturate(1.05)',
+  mono: 'grayscale(1) contrast(1.05)',
+};
+
+function drawVignette(context, width, height) {
+  const gradient = context.createRadialGradient(
+    width / 2, height / 2, Math.min(width, height) * 0.32,
+    width / 2, height / 2, Math.max(width, height) * 0.72,
+  );
+  gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  gradient.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
+  context.save();
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, width, height);
+  context.restore();
+}
 
 function drawCamInto(context, cam, x, y, width, height, style = {}) {
   context.save();

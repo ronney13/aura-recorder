@@ -103,6 +103,7 @@ function cardTemplate(entry) {
       <div class="media-actions">
         <button class="media-action" data-action="play" title="Reproduzir">${icon('play')}</button>
         <button class="media-action" data-action="convert" title="${canConvert ? 'Converter para MP4' : 'Conversão indisponível'}" ${canConvert ? '' : 'disabled'}>${icon('convert')}</button>
+        <button class="media-action" data-action="audio" title="Extrair áudio (MP3)" ${state.info?.ffmpeg?.available ? '' : 'disabled'}>${icon('speaker')}</button>
         <button class="media-action" data-action="reveal" title="Mostrar na pasta">${icon('folder')}</button>
         <button class="media-action is-danger" data-action="delete" title="Excluir">${icon('trash')}</button>
       </div>
@@ -121,6 +122,7 @@ function onGridClick(event) {
 
   if (action === 'play') openPlayer(entry);
   else if (action === 'convert') convertEntry(entry);
+  else if (action === 'audio') extractAudio(entry);
   else if (action === 'reveal') window.aura.library.reveal(entry.id);
   else if (action === 'delete') deleteEntry(entry);
 }
@@ -204,6 +206,17 @@ async function deleteEntry(entry) {
 async function openFolder() {
   const result = await window.aura.library.openFolder();
   if (!result?.ok) toast('Não foi possível abrir a pasta', result?.error || '', 'error');
+}
+
+async function extractAudio(entry) {
+  try {
+    toast('Extraindo áudio…', entry.name, 'info');
+    const output = await window.aura.library.extractAudio(entry.id);
+    toast('Áudio extraído', String(output).split(/[\\/]/).pop(), 'success');
+  } catch (error) {
+    const message = String(error?.message || error).replace(/^Error invoking remote method '[^']+':\s*/, '');
+    toast('Não foi possível extrair o áudio', message, 'error');
+  }
 }
 
 function updateProgress(id) {

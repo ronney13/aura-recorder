@@ -27,6 +27,11 @@
   <developer_name>Aura Recorder</developer_name>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.7.0" date="2026-12-22">
+      <description>
+        <p>Filtros de imagem da tela, vinheta, parada automática e extração de áudio em MP3.</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-22">
       <description>
         <p>Minimizar ao gravar, atalhos de mudo e zoom, e validação do pacote Linux em execução.</p>
