@@ -67,6 +67,7 @@ const SETTINGS_DEFAULTS = {
   overlayText: '',
   overlayTimer: false,
   savedScenes: [],
+  minimizeOnRecord: false,
   theme: isLinux ? 'system' : 'dark',
   ffmpegPath: '',
   openFolderAfterSave: false,
@@ -185,6 +186,7 @@ function setSettings(patch) {
   next.overlayText = typeof next.overlayText === 'string' ? next.overlayText.slice(0, 80) : '';
   next.overlayTimer = Boolean(next.overlayTimer);
   next.savedScenes = sanitizeSavedScenes(next.savedScenes);
+  next.minimizeOnRecord = Boolean(next.minimizeOnRecord);
   next.transition = ['fade', 'black', 'slide', 'wipe', 'zoom'].includes(next.transition) ? next.transition : 'fade';
   next.theme = ['system', 'light', 'dark'].includes(next.theme) ? next.theme : 'system';
   next.ffmpegPath = typeof next.ffmpegPath === 'string' ? next.ffmpegPath : '';
@@ -1066,6 +1068,11 @@ function registerIpc() {
   });
 
   ipcMain.on('window:minimize', () => mainWindow?.minimize());
+  ipcMain.on('window:restore', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
   ipcMain.on('window:toggle-maximize', () => {
     if (!mainWindow) return;
     if (mainWindow.isMaximized()) mainWindow.unmaximize();

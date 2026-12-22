@@ -61,6 +61,9 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 - **Conversão para MP4** com FFmpeg (embutido no app, com fallback para o FFmpeg do sistema).
 - Excluir, mostrar na pasta e abrir a pasta de gravações.
 
+- **Minimizar ao gravar**: a janela sai da gravação e volta ao parar.
+- **Atalhos durante a gravação**: `M` mudo, `+`/`-` zoom, `1`-`5` cenas.
+
 ### Interface
 - Liquid glass: aurora animada, blur, bordas luminosas e transições suaves.
 - Tema escuro, tipografia do sistema, janela sem moldura com controles próprios.
@@ -82,11 +85,11 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 
 ## Download
 
-- **Windows**: pegue o instalador mais recente na página de [Releases](https://github.com/ronney13/aura-recorder/releases) (`Aura-Recorder-1.5.0-x64-Setup.exe` ou o `.msi`).
-- **Ubuntu / Debian e derivadas**: `aura-recorder_1.5.0_amd64.deb` (instale com `sudo apt install ./aura-recorder_1.5.0_amd64.deb`) ou o AppImage universal `Aura Recorder-1.5.0.AppImage`.
-- **Fedora / RHEL / openSUSE**: `aura-recorder-1.5.0.x86_64.rpm` (`sudo dnf install ./aura-recorder-1.5.0.x86_64.rpm`).
-- **Arch Linux**: `aura-recorder-1.5.0-1-x86_64.pkg.tar.xz` (`sudo pacman -U aura-recorder-1.5.0-1-x86_64.pkg.tar.xz`).
-- **Flatpak**: `Aura-Recorder-1.5.0.flatpak` (`flatpak install ./Aura-Recorder-1.5.0.flatpak`).
+- **Windows**: pegue o instalador mais recente na página de [Releases](https://github.com/ronney13/aura-recorder/releases) (`Aura-Recorder-1.6.0-x64-Setup.exe` ou o `.msi`).
+- **Ubuntu / Debian e derivadas**: `aura-recorder_1.6.0_amd64.deb` (instale com `sudo apt install ./aura-recorder_1.6.0_amd64.deb`) ou o AppImage universal `Aura Recorder-1.6.0.AppImage`.
+- **Fedora / RHEL / openSUSE**: `aura-recorder-1.6.0.x86_64.rpm` (`sudo dnf install ./aura-recorder-1.6.0.x86_64.rpm`).
+- **Arch Linux**: `aura-recorder-1.6.0-1-x86_64.pkg.tar.xz` (`sudo pacman -U aura-recorder-1.6.0-1-x86_64.pkg.tar.xz`).
+- **Flatpak**: `Aura-Recorder-1.6.0.flatpak` (`flatpak install ./Aura-Recorder-1.6.0.flatpak`).
 
 > Os instaladores ainda não são assinados digitalmente - o SmartScreen do Windows pode pedir confirmação na primeira execução.
 

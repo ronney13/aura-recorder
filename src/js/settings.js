@@ -44,6 +44,9 @@ export function initSettingsView() {
   $('#themeSelect').addEventListener('change', (event) => {
     updateSettings({ theme: event.target.value });
   });
+  $('#minimizeOnRecord').addEventListener('change', (event) => {
+    updateSettings({ minimizeOnRecord: event.target.checked });
+  });
 
   $('#openLogBtn').addEventListener('click', async () => {
     const result = await window.aura.openLog();
@@ -64,6 +67,7 @@ export function renderSettings() {
   $('#keepOriginal').checked = Boolean(settings.keepOriginal);
   $('#ffmpegPath').value = settings.ffmpegPath || '';
   $('#countdownSelect').value = String(settings.countdown);
+  $('#minimizeOnRecord').checked = Boolean(settings.minimizeOnRecord);
 
   const isLinux = state.info.platform === 'linux';
   $('#themeWrap').classList.remove('is-hidden');

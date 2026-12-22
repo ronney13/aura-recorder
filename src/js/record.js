@@ -15,6 +15,7 @@ let region = null; // normalized { x, y, w, h } of the captured source
 let regionMode = false;
 let regionDragStart = null;
 let draggingWebcam = false;
+let minimizedForRecording = false;
 
 function isWayland() {
   return state.info?.platform === 'linux' && state.info?.sessionType === 'wayland';
@@ -269,9 +270,22 @@ export function initRecordView() {
     if (!state.recording) return;
     if (event.target instanceof Element && event.target.closest('input, select, textarea')) return;
     const index = Number(event.key);
-    if (!Number.isInteger(index) || index < 1 || index > 5) return;
-    const chip = $$('#sceneSwitcher .scene-chip')[index - 1];
-    if (chip && !chip.disabled) chip.click();
+    if (Number.isInteger(index) && index >= 1 && index <= 5) {
+      const chip = $$('#sceneSwitcher .scene-chip')[index - 1];
+      if (chip && !chip.disabled) chip.click();
+      return;
+    }
+    if (event.key === 'm' || event.key === 'M') {
+      if (!els.muteBtn.hidden) els.muteBtn.click();
+      return;
+    }
+    if (['+', '=', '-'].includes(event.key)) {
+      const input = els.zoom;
+      const next = Math.min(300, Math.max(100, Number(input.value) + (event.key === '-' ? -10 : 10)));
+      input.value = String(next);
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+    }
   });
 
   syncRecordControls();
@@ -365,7 +379,7 @@ async function onSavedSceneClick(event) {
     recorder.setWebcamFrame(scene.frame);
     recorder.setWebcamStyle({ shape: scene.shape, filter: scene.filter, mirror: scene.mirror });
     recorder.setScene('custom');
-    setSceneChips('custom');
+    setSceneChips(recorder?.scene || 'screen');
   }
   toast('Cena aplicada', scene.name, 'info');
 }
@@ -532,6 +546,10 @@ function applyRecordingState({ recording, paused }) {
     els.titlebarTime.textContent = '00:00';
     updateMeter(null);
     hideLiveStage();
+    if (minimizedForRecording) {
+      minimizedForRecording = false;
+      window.aura.window.restore();
+    }
   }
 }
 
@@ -621,6 +639,10 @@ async function handleRecord() {
     await runCountdown(state.settings.countdown);
     countdownActive = false;
     await recorder.begin();
+    if (state.settings.minimizeOnRecord) {
+      minimizedForRecording = true;
+      window.aura.window.minimize();
+    }
   } catch (error) {
     countdownActive = false;
     recorder.dispose();

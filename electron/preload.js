@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('aura', {
 
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),
+    restore: () => ipcRenderer.send('window:restore'),
     toggleMaximize: () => ipcRenderer.send('window:toggle-maximize'),
     close: () => ipcRenderer.send('window:close'),
     getState: () => ipcRenderer.invoke('window:state'),

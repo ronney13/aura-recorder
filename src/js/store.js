@@ -37,6 +37,7 @@ export const DEFAULTS = {
   overlayText: '',
   overlayTimer: false,
   savedScenes: [],
+  minimizeOnRecord: false,
   theme: 'system',
   ffmpegPath: '',
   openFolderAfterSave: false,
