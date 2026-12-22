@@ -41,6 +41,14 @@ export function initRecordView() {
     webcamFxWrap: $('#webcamFxWrap'),
     webcamFrame: $('#webcamFrame'),
     webcamShadow: $('#webcamShadow'),
+    webcamStyleWrap: $('#webcamStyleWrap'),
+    webcamShape: $('#webcamShape'),
+    webcamMirror: $('#webcamMirror'),
+    webcamFilterWrap: $('#webcamFilterWrap'),
+    webcamFilter: $('#webcamFilter'),
+    muteBtn: $('#muteBtn'),
+    muteIconUse: $('#muteIcon use'),
+    muteLabel: $('#muteLabel'),
     liveComposite: $('#liveComposite'),
     sceneSwitcher: $('#sceneSwitcher'),
     regionToggle: $('#regionToggle'),
@@ -153,6 +161,22 @@ export function initRecordView() {
     recorder?.setWebcamShadow(enabled);
     updateSettings({ webcamShadow: enabled });
   });
+  els.webcamShape.addEventListener('change', () => {
+    recorder?.setWebcamStyle({ shape: els.webcamShape.value });
+    updateSettings({ webcamShape: els.webcamShape.value });
+  });
+  els.webcamMirror.addEventListener('change', () => {
+    const mirror = els.webcamMirror.value === 'on';
+    recorder?.setWebcamStyle({ mirror });
+    updateSettings({ webcamMirror: mirror });
+  });
+  els.webcamFilter.addEventListener('change', () => {
+    recorder?.setWebcamStyle({ filter: els.webcamFilter.value });
+    updateSettings({ webcamFilter: els.webcamFilter.value });
+  });
+  els.muteBtn.addEventListener('click', () => {
+    updateMuteButton(recorder.toggleMicMute());
+  });
   els.transitionSelect.addEventListener('change', () => {
     recorder?.setTransition(els.transitionSelect.value);
     updateSettings({ transition: els.transitionSelect.value });
@@ -210,7 +234,17 @@ function syncWebcamFields() {
   els.webcamPositionWrap?.classList.toggle('is-hidden', !enabled);
   els.webcamSizeWrap?.classList.toggle('is-hidden', !enabled);
   els.webcamFxWrap?.classList.toggle('is-hidden', !enabled);
+  els.webcamStyleWrap?.classList.toggle('is-hidden', !enabled);
+  els.webcamFilterWrap?.classList.toggle('is-hidden', !enabled);
   els.transitionWrap?.classList.toggle('is-hidden', !enabled);
+}
+
+function updateMuteButton(muted) {
+  if (!els.muteBtn) return;
+  els.muteIconUse?.setAttribute('href', muted ? '#i-mic-off' : '#i-mic');
+  els.muteLabel.textContent = muted ? 'Ativar som' : 'Silenciar';
+  els.muteBtn.classList.toggle('is-muted', Boolean(muted));
+  els.muteBtn.setAttribute('aria-pressed', String(Boolean(muted)));
 }
 
 function setSceneChips(scene) {
@@ -234,6 +268,9 @@ export function syncRecordControls() {
   if (els.webcamSize) els.webcamSize.value = state.settings.webcamSize || 'md';
   if (els.webcamFrame) els.webcamFrame.value = state.settings.webcamFrame || 'ring';
   if (els.webcamShadow) els.webcamShadow.value = state.settings.webcamShadow === false ? 'off' : 'on';
+  if (els.webcamShape) els.webcamShape.value = state.settings.webcamShape || 'rounded';
+  if (els.webcamMirror) els.webcamMirror.value = state.settings.webcamMirror === false ? 'off' : 'on';
+  if (els.webcamFilter) els.webcamFilter.value = state.settings.webcamFilter || 'none';
   if (els.transitionSelect) els.transitionSelect.value = state.settings.transition || 'fade';
   els.webcamPreview.dataset.position = state.settings.webcamPosition || 'br';
   syncWebcamFields();
@@ -338,6 +375,8 @@ function applyRecordingState({ recording, paused }) {
   els.dock.classList.toggle('is-paused', state.paused);
   els.pauseBtn.hidden = !state.recording;
   els.stopBtn.hidden = !state.recording;
+  els.muteBtn.hidden = !state.recording || !recorder?.hasMic;
+  if (state.recording) updateMuteButton(recorder?.micMuted);
   els.titlebarRec.hidden = !state.recording;
   els.recordBtn.setAttribute('aria-label', state.recording ? 'Parar gravação' : 'Iniciar gravação');
   els.pauseIconUse.setAttribute('href', state.paused ? '#i-play' : '#i-pause');
@@ -417,6 +456,9 @@ async function handleRecord() {
       webcamSize: state.settings.webcamSize,
       webcamFrame: state.settings.webcamFrame,
       webcamShadow: state.settings.webcamShadow,
+      webcamShape: state.settings.webcamShape,
+      webcamMirror: state.settings.webcamMirror,
+      webcamFilter: state.settings.webcamFilter,
       webcamX: state.settings.webcamX,
       webcamY: state.settings.webcamY,
       transition: state.settings.transition,

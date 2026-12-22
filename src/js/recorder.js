@@ -61,6 +61,8 @@ export class Recorder {
     this.audioContext = null;
     this.analyser = null;
     this.frequencyData = null;
+    this.micGain = null;
+    this.micMuted = false;
     this.token = null;
     this.mime = 'video/webm';
     this.bitrate = 8000000;
@@ -78,6 +80,10 @@ export class Recorder {
 
   get active() {
     return Boolean(this.mediaRecorder) && this.mediaRecorder.state !== 'inactive';
+  }
+
+  get hasMic() {
+    return Boolean(this.micGain);
   }
 
   async prepare(options) {
@@ -149,7 +155,7 @@ export class Recorder {
           video: false,
         });
         const micTrack = this.micStream.getAudioTracks()[0];
-        if (micTrack) audioSources.push({ track: micTrack, gain: 1.15 });
+        if (micTrack) audioSources.push({ track: micTrack, gain: 1.15, role: 'mic' });
       } catch {
         this.handlers.onWarning?.('Microfone indisponível', 'A gravação seguirá sem a sua voz.');
       }
@@ -358,7 +364,7 @@ export class Recorder {
     const camReady = Boolean(cam && cam.readyState >= 2 && cam.videoWidth);
 
     if (this.scene === 'cam' && camReady) {
-      drawCoverInto(context, cam, 0, 0, width, height);
+      drawCamInto(context, cam, 0, 0, width, height, this.webcamStyle());
       return;
     }
 
@@ -382,7 +388,7 @@ export class Recorder {
       context.beginPath();
       context.roundRect(camX, margin, camWidth, areaHeight, radius);
       context.clip();
-      drawCoverInto(context, cam, camX, margin, camWidth, areaHeight);
+      drawCamInto(context, cam, camX, margin, camWidth, areaHeight, this.webcamStyle());
       context.restore();
 
       const lineWidth = Math.max(2, Math.round(width * 0.0018));
@@ -442,13 +448,15 @@ export class Recorder {
     if (this.audioContext.state === 'suspended') {
       await this.audioContext.resume().catch(() => {});
     }
+    this.micGain = null;
+    this.micMuted = false;
     const destination = this.audioContext.createMediaStreamDestination();
     this.analyser = this.audioContext.createAnalyser();
     this.analyser.fftSize = 512;
     this.analyser.smoothingTimeConstant = 0.75;
     this.frequencyData = new Uint8Array(this.analyser.frequencyBinCount);
 
-    for (const { track, gain } of sources) {
+    for (const { track, gain, role } of sources) {
       const input = this.audioContext.createMediaStreamSource(new MediaStream([track]));
       const gainNode = this.audioContext.createGain();
       gainNode.gain.value = gain ?? 1;
@@ -457,8 +465,19 @@ export class Recorder {
       // MediaStreamAudioDestinationNode has no outputs, so the meter taps
       // the gain stage instead of the destination.
       gainNode.connect(this.analyser);
+      if (role === 'mic') this.micGain = { node: gainNode, value: gain ?? 1 };
     }
     return destination.stream.getAudioTracks()[0] || null;
+  }
+
+  setMicMuted(muted) {
+    this.micMuted = Boolean(muted);
+    if (this.micGain) this.micGain.node.gain.value = this.micMuted ? 0 : this.micGain.value;
+    return this.micMuted;
+  }
+
+  toggleMicMute() {
+    return this.setMicMuted(!this.micMuted);
   }
 
   async begin() {
@@ -565,6 +584,20 @@ export class Recorder {
     this.options.webcamShadow = Boolean(enabled);
   }
 
+  setWebcamStyle(patch = {}) {
+    if (!this.options) return;
+    if (typeof patch.mirror === 'boolean') this.options.webcamMirror = patch.mirror;
+    if (['rounded', 'circle'].includes(patch.shape)) this.options.webcamShape = patch.shape;
+    if (['none', 'mono', 'warm', 'cool', 'soft'].includes(patch.filter)) this.options.webcamFilter = patch.filter;
+  }
+
+  webcamStyle() {
+    return {
+      mirror: this.options?.webcamMirror !== false,
+      filter: this.options?.webcamFilter || 'none',
+    };
+  }
+
   setWebcamCenter(x, y) {
     if (!this.options) return;
     this.options.webcamX = Math.min(1, Math.max(0, x));
@@ -595,6 +628,8 @@ export class Recorder {
       center: custom ? { x: Number(this.options?.webcamX ?? 0.82), y: Number(this.options?.webcamY ?? 0.82) } : null,
       shadow: this.options?.webcamShadow !== false,
       frame: this.options?.webcamFrame || 'ring',
+      ...this.webcamStyle(),
+      shape: this.options?.webcamShape || 'rounded',
     };
   }
 
@@ -870,9 +905,31 @@ function drawCoverInto(context, source, x, y, width, height) {
   );
 }
 
+const FILTER_CSS = {
+  mono: 'grayscale(1) contrast(1.05)',
+  warm: 'sepia(0.28) saturate(1.18) hue-rotate(-8deg)',
+  cool: 'saturate(1.08) hue-rotate(10deg) brightness(1.02)',
+  soft: 'saturate(1.05) brightness(1.05) contrast(0.95)',
+};
+
+function drawCamInto(context, cam, x, y, width, height, style = {}) {
+  context.save();
+  if (style.filter && style.filter !== 'none') {
+    context.filter = FILTER_CSS[style.filter] || 'none';
+  }
+  if (style.mirror) {
+    context.translate(x + width, y);
+    context.scale(-1, 1);
+    drawCoverInto(context, cam, 0, 0, width, height);
+  } else {
+    drawCoverInto(context, cam, x, y, width, height);
+  }
+  context.restore();
+}
+
 function webcamRect(width, height, config = {}) {
   const bubbleWidth = Math.round(width * (config.scale || 0.2));
-  const bubbleHeight = Math.round(bubbleWidth * 0.75);
+  const bubbleHeight = config.shape === 'circle' ? bubbleWidth : Math.round(bubbleWidth * 0.75);
   const margin = Math.round(width * 0.022);
   if (config.center) {
     const x = Math.min(Math.max(config.center.x * width - bubbleWidth / 2, 0), width - bubbleWidth);
@@ -894,7 +951,29 @@ function webcamRect(width, height, config = {}) {
 function drawWebcamBubble(context, cam, width, height, config = {}) {
   const rect = webcamRect(width, height, config);
   const { x, y, width: bubbleWidth, height: bubbleHeight } = rect;
-  const radius = Math.round(bubbleWidth * 0.09);
+  const isCircle = config.shape === 'circle';
+  const radius = isCircle ? bubbleWidth / 2 : Math.round(bubbleWidth * 0.09);
+
+  const tracePath = (inset = 0) => {
+    context.beginPath();
+    if (isCircle) {
+      context.arc(
+        x + bubbleWidth / 2,
+        y + bubbleHeight / 2,
+        Math.max(2, bubbleWidth / 2 - inset),
+        0,
+        Math.PI * 2,
+      );
+    } else {
+      context.roundRect(
+        x + inset,
+        y + inset,
+        bubbleWidth - inset * 2,
+        bubbleHeight - inset * 2,
+        Math.max(2, radius - inset),
+      );
+    }
+  };
 
   // Soft shadow + dark base so light content stays readable.
   context.save();
@@ -904,17 +983,15 @@ function drawWebcamBubble(context, cam, width, height, config = {}) {
     context.shadowOffsetY = Math.round(width * 0.004);
   }
   context.fillStyle = '#000';
-  context.beginPath();
-  context.roundRect(x, y, bubbleWidth, bubbleHeight, radius);
+  tracePath();
   context.fill();
   context.restore();
 
-  // Webcam frame, cover-cropped into the rounded bubble.
+  // Webcam frame, cover-cropped into the bubble.
   context.save();
-  context.beginPath();
-  context.roundRect(x, y, bubbleWidth, bubbleHeight, radius);
+  tracePath();
   context.clip();
-  drawCoverInto(context, cam, x, y, bubbleWidth, bubbleHeight);
+  drawCamInto(context, cam, x, y, bubbleWidth, bubbleHeight, config);
   context.restore();
 
   const lineWidth = Math.max(2, Math.round(width * 0.0022));
@@ -927,8 +1004,7 @@ function drawWebcamBubble(context, cam, width, height, config = {}) {
     context.save();
     context.strokeStyle = gradient;
     context.lineWidth = lineWidth;
-    context.beginPath();
-    context.roundRect(x + lineWidth / 2, y + lineWidth / 2, bubbleWidth - lineWidth, bubbleHeight - lineWidth, radius);
+    tracePath(lineWidth / 2);
     context.stroke();
     context.restore();
 
@@ -936,22 +1012,14 @@ function drawWebcamBubble(context, cam, width, height, config = {}) {
     context.save();
     context.strokeStyle = 'rgba(255, 255, 255, 0.18)';
     context.lineWidth = inner;
-    context.beginPath();
-    context.roundRect(
-      x + lineWidth + inner,
-      y + lineWidth + inner,
-      bubbleWidth - (lineWidth + inner) * 2,
-      bubbleHeight - (lineWidth + inner) * 2,
-      Math.max(4, radius - lineWidth),
-    );
+    tracePath(lineWidth + inner);
     context.stroke();
     context.restore();
   } else if (config.frame !== 'none') {
     context.save();
     context.strokeStyle = 'rgba(255, 255, 255, 0.88)';
     context.lineWidth = lineWidth;
-    context.beginPath();
-    context.roundRect(x + lineWidth / 2, y + lineWidth / 2, bubbleWidth - lineWidth, bubbleHeight - lineWidth, radius);
+    tracePath(lineWidth / 2);
     context.stroke();
     context.restore();
   }

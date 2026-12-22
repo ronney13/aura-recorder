@@ -1285,6 +1285,12 @@ select option {
   color: #ffd5dd;
 }
 
+.dock-btn.is-muted {
+  color: #ffb3c1;
+  border-color: rgba(255, 92, 122, 0.25);
+  background: rgba(255, 92, 122, 0.1);
+}
+
 .dock-hint {
   margin: 0;
   text-align: center;

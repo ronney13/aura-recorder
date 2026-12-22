@@ -52,6 +52,9 @@ const SETTINGS_DEFAULTS = {
   webcamSize: 'md',
   webcamFrame: 'ring',
   webcamShadow: true,
+  webcamMirror: true,
+  webcamShape: 'rounded',
+  webcamFilter: 'none',
   webcamX: 0.82,
   webcamY: 0.82,
   transition: 'fade',
@@ -151,6 +154,9 @@ function setSettings(patch) {
   next.webcamSize = ['sm', 'md', 'lg'].includes(next.webcamSize) ? next.webcamSize : 'md';
   next.webcamFrame = ['ring', 'glass', 'none'].includes(next.webcamFrame) ? next.webcamFrame : 'ring';
   next.webcamShadow = Boolean(next.webcamShadow);
+  next.webcamMirror = Boolean(next.webcamMirror);
+  next.webcamShape = ['rounded', 'circle'].includes(next.webcamShape) ? next.webcamShape : 'rounded';
+  next.webcamFilter = ['none', 'mono', 'warm', 'cool', 'soft'].includes(next.webcamFilter) ? next.webcamFilter : 'none';
   next.webcamX = Math.min(1, Math.max(0, Number(next.webcamX) || 0.82));
   next.webcamY = Math.min(1, Math.max(0, Number(next.webcamY) || 0.82));
   next.transition = ['fade', 'black', 'slide'].includes(next.transition) ? next.transition : 'fade';

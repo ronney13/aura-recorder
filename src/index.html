@@ -275,6 +275,36 @@
                   </div>
                 </div>
 
+                <div class="field-row is-hidden" id="webcamStyleWrap">
+                  <div class="select-wrap">
+                    <select id="webcamShape" aria-label="Formato da câmera">
+                      <option value="rounded">Cantos arredondados</option>
+                      <option value="circle">Círculo</option>
+                    </select>
+                    <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
+                  </div>
+                  <div class="select-wrap">
+                    <select id="webcamMirror" aria-label="Espelhamento da câmera">
+                      <option value="on">Espelhada</option>
+                      <option value="off">Normal</option>
+                    </select>
+                    <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
+                  </div>
+                </div>
+
+                <div class="field field-compact is-hidden" id="webcamFilterWrap">
+                  <div class="select-wrap">
+                    <select id="webcamFilter" aria-label="Filtro da câmera">
+                      <option value="none">Filtro: nenhum</option>
+                      <option value="mono">Filtro: preto e branco</option>
+                      <option value="warm">Filtro: quente</option>
+                      <option value="cool">Filtro: frio</option>
+                      <option value="soft">Filtro: suave</option>
+                    </select>
+                    <svg class="icon select-chevron"><use href="#i-chevron"></use></svg>
+                  </div>
+                </div>
+
                 <div class="field field-compact is-hidden" id="transitionWrap">
                   <div class="select-wrap">
                     <select id="transitionSelect" aria-label="Transição entre cenas">
@@ -303,6 +333,10 @@
                 </button>
 
                 <div class="dock-actions">
+                  <button class="dock-btn" id="muteBtn" hidden>
+                    <svg class="icon" id="muteIcon"><use href="#i-mic"></use></svg>
+                    <span id="muteLabel">Mudo</span>
+                  </button>
                   <button class="dock-btn" id="pauseBtn" hidden>
                     <svg class="icon" id="pauseIcon"><use href="#i-pause"></use></svg>
                     <span id="pauseLabel">Pausar</span>
@@ -590,6 +624,10 @@
     <symbol id="i-mic" viewBox="0 0 24 24">
       <rect x="9" y="3" width="6" height="11" rx="3"/>
       <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/>
+    </symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24">
+      <path d="M9 9v2a3 3 0 0 0 4.6 2.5M15 9V6a3 3 0 0 0-5.5-1.6"/>
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 10.5 5M12 18v3M8.5 21h7M4 4l16 16"/>
     </symbol>
     <symbol id="i-camera" viewBox="0 0 24 24">
       <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.2-2h5l1.2 2h1.8A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5Z"/>

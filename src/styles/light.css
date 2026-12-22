@@ -244,6 +244,12 @@ html[data-theme="light"] .dock-btn-danger:hover {
   color: #a30030;
 }
 
+html[data-theme="light"] .dock-btn.is-muted {
+  color: #c81e4a;
+  background: rgba(255, 92, 122, 0.12);
+  border-color: rgba(255, 92, 122, 0.28);
+}
+
 /* Library --------------------------------------------------------------- */
 
 html[data-theme="light"] .search-field {

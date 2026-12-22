@@ -39,11 +39,13 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
   - Windows: captura loopback nativa do sistema.
   - Linux: captura da saída via fonte de monitor do PipeWire/PulseAudio.
 - Escolha do dispositivo de microfone.
+- **Silenciar / reativar o microfone** durante a gravação.
 - **Medidor de áudio ao vivo** durante a gravação.
 
 ### Webcam e cenas
 - **Webcam em balão** redimensionável: pequena, média ou grande.
 - Posição em qualquer um dos **4 cantos** - ou **livre**: arraste o balão com o mouse na cena personalizada.
+- **Formato** (cantos arredondados ou círculo), **espelhamento** e **filtros de cor** (P&B, quente, frio, suave).
 - **Molduras**: clara, de vidro ou nenhuma. Sombra ligável/desligável.
 - **Cenas**: Tela · Tela + câmera · Lado a lado · Câmera · Livre.
 - **Transições**: crossfade, fade preto ou deslizar (450 ms), com atalhos `1`-`5`.
@@ -75,11 +77,11 @@ Grave a tela inteira, uma janela ou só um pedaço da tela - com a sua webcam em
 
 ## Download
 
-- **Windows**: pegue o instalador mais recente na página de [Releases](https://github.com/ronney13/aura-recorder/releases) (`Aura-Recorder-1.3.0-x64-Setup.exe` ou o `.msi`).
-- **Ubuntu / Debian e derivadas**: `aura-recorder_1.3.0_amd64.deb` (instale com `sudo apt install ./aura-recorder_1.3.0_amd64.deb`) ou o AppImage universal `Aura Recorder-1.3.0.AppImage`.
-- **Fedora / RHEL / openSUSE**: `aura-recorder-1.3.0.x86_64.rpm` (`sudo dnf install ./aura-recorder-1.3.0.x86_64.rpm`).
-- **Arch Linux**: `aura-recorder-1.3.0-1-x86_64.pkg.tar.xz` (`sudo pacman -U aura-recorder-1.3.0-1-x86_64.pkg.tar.xz`).
-- **Flatpak**: `Aura-Recorder-1.3.0.flatpak` (`flatpak install ./Aura-Recorder-1.3.0.flatpak`).
+- **Windows**: pegue o instalador mais recente na página de [Releases](https://github.com/ronney13/aura-recorder/releases) (`Aura-Recorder-1.4.0-x64-Setup.exe` ou o `.msi`).
+- **Ubuntu / Debian e derivadas**: `aura-recorder_1.4.0_amd64.deb` (instale com `sudo apt install ./aura-recorder_1.4.0_amd64.deb`) ou o AppImage universal `Aura Recorder-1.4.0.AppImage`.
+- **Fedora / RHEL / openSUSE**: `aura-recorder-1.4.0.x86_64.rpm` (`sudo dnf install ./aura-recorder-1.4.0.x86_64.rpm`).
+- **Arch Linux**: `aura-recorder-1.4.0-1-x86_64.pkg.tar.xz` (`sudo pacman -U aura-recorder-1.4.0-1-x86_64.pkg.tar.xz`).
+- **Flatpak**: `Aura-Recorder-1.4.0.flatpak` (`flatpak install ./Aura-Recorder-1.4.0.flatpak`).
 
 > Os instaladores ainda não são assinados digitalmente - o SmartScreen do Windows pode pedir confirmação na primeira execução.
 
